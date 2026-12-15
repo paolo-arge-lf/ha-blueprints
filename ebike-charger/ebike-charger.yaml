@@ -12,7 +12,7 @@ blueprint:
     - Ends the session on charge completion, the session deadline, stale power readings, a manual plug shutoff, or a Home Assistant restart.
     - With **Off-peak only** on, a Start during peak schedules the session for when off-peak pricing begins, and notifies you when it starts. An 80% session pauses for peak pricing and resumes afterwards within its original deadline.
     - Retries shutoff and notifies you when the plug does not confirm that it is off, and blocks new starts until it does.
-    - Reminds you when off-peak pricing starts. Optional actions send these alerts to your phone.
+    - Tells you when a session stops unexpectedly, such as after a restart or a fault, and reminds you when off-peak pricing starts. Optional actions send these alerts to your phone.
 
     **Requirements**
     - A smart plug with a switch and a power sensor in W. A cumulative energy sensor in kWh is optional and keeps readings fresh when the wattage stays steady.
@@ -64,9 +64,62 @@ blueprint:
               filter:
                 - domain: sensor
                   device_class: energy
-    controls:
-      name: Dashboard controls
-      icon: mdi:gesture-tap-button
+    tariff:
+      name: Tariff
+      icon: mdi:cash-clock
+      input:
+        peak_days:
+          name: Peak days
+          description: >-
+            Days with a peak window. A window that crosses midnight uses the
+            day on which it starts.
+          default: ["1", "2", "3", "4", "5", "6", "7"]
+          selector:
+            select:
+              multiple: true
+              options:
+                - { value: "1", label: Monday }
+                - { value: "2", label: Tuesday }
+                - { value: "3", label: Wednesday }
+                - { value: "4", label: Thursday }
+                - { value: "5", label: Friday }
+                - { value: "6", label: Saturday }
+                - { value: "7", label: Sunday }
+    notifications:
+      name: Phone notifications (optional)
+      icon: mdi:cellphone-message
+      input:
+        notify_actions:
+          name: Notification actions
+          description: >-
+            Actions that run after each Home Assistant notification, such as
+            a `notify.mobile_app_*` action. Use `{{ notification_title }}` and
+            `{{ notification_message }}` in their data, and
+            `{{ notification_kind }}` (`check_relay`, `session_ended`,
+            `scheduled_start`, or `reminder`) to tell them apart. Keep them quick, without waits or
+            delays, because they run inside the charger's control loop.
+          default: []
+          selector:
+            action: {}
+        notify_events:
+          name: Run them for
+          description: The notifications that also run the actions above.
+          default: [check_relay, session_ended, scheduled_start, reminder]
+          selector:
+            select:
+              multiple: true
+              options:
+                - { value: check_relay, label: Shutoff unconfirmed }
+                - { value: session_ended, label: Charging finished or stopped }
+                - { value: scheduled_start, label: Scheduled charging started }
+                - { value: reminder, label: Off-peak reminder }
+    helpers:
+      name: Helpers
+      icon: mdi:form-select
+      collapsed: true
+      description: >-
+        Filled in with the helper names from the setup guide. Expand this only
+        if you named the helpers differently.
       input:
         start_button:
           name: Start button
@@ -165,10 +218,6 @@ blueprint:
             entity:
               filter:
                 - domain: input_number
-    storage:
-      name: Session storage
-      icon: mdi:database
-      input:
         session_helper:
           name: Session text helper
           description: Text helper with a maximum length of 255. Holds the session state.
@@ -187,54 +236,6 @@ blueprint:
             entity:
               filter:
                 - domain: input_text
-    tariff:
-      name: Tariff
-      icon: mdi:cash-clock
-      input:
-        peak_days:
-          name: Peak days
-          description: >-
-            Days with a peak window. A window that crosses midnight uses the
-            day on which it starts.
-          default: ["1", "2", "3", "4", "5", "6", "7"]
-          selector:
-            select:
-              multiple: true
-              options:
-                - { value: "1", label: Monday }
-                - { value: "2", label: Tuesday }
-                - { value: "3", label: Wednesday }
-                - { value: "4", label: Thursday }
-                - { value: "5", label: Friday }
-                - { value: "6", label: Saturday }
-                - { value: "7", label: Sunday }
-    notifications:
-      name: Phone notifications (optional)
-      icon: mdi:cellphone-message
-      input:
-        notify_actions:
-          name: Notification actions
-          description: >-
-            Actions that run after each Home Assistant notification, such as
-            a `notify.mobile_app_*` action. Use `{{ notification_title }}` and
-            `{{ notification_message }}` in their data, and
-            `{{ notification_kind }}` (`check_relay`, `scheduled_start`, or
-            `reminder`) to tell them apart. Keep them quick, without waits or
-            delays, because they run inside the charger's control loop.
-          default: []
-          selector:
-            action: {}
-        notify_events:
-          name: Run them for
-          description: The notifications that also run the actions above.
-          default: [check_relay, scheduled_start, reminder]
-          selector:
-            select:
-              multiple: true
-              options:
-                - { value: check_relay, label: Shutoff unconfirmed }
-                - { value: scheduled_start, label: Scheduled charging started }
-                - { value: reminder, label: Off-peak reminder }
     timing:
       name: Power detection and timing
       icon: mdi:timer-cog-outline
@@ -363,7 +364,7 @@ blueprint:
 
 mode: queued
 max: 25
-max_exceeded: silent
+max_exceeded: warning
 trace:
   stored_traces: 25
 variables:
@@ -450,9 +451,14 @@ conditions:
   - condition: template
     value_template: >-
       {% set id = trigger.id | default('inspect') if trigger is defined else 'inspect' %}
-      {% if id in ['start', 'stop'] %}
+      {% if id == 'start' %}
+        {# Only a person can start a supervised session. #}
         {{ trigger.to_state is not none and trigger.to_state.context.user_id is not none
            and as_timestamp(trigger.to_state.state, 0) > 0 }}
+      {% elif id == 'stop' %}
+        {# Any press can stop one, including another automation's. A restart or helper reload is not a press. #}
+        {{ trigger.to_state is not none and trigger.from_state is not none
+           and trigger.from_state.state != 'unavailable' and as_timestamp(trigger.to_state.state, 0) > 0 }}
       {% elif id in ['power', 'watchdog'] %}
         {% set raw = states(session_helper) %}
         {% set stored = raw[3:] | from_json({}) if raw.startswith('v1:') else {} %}
@@ -814,7 +820,16 @@ actions:
             {% set state.relay = 'off' %}
           {% endif %}
         {% endif %}
+        {# Tell the user when a session they expected to continue ends, but not when they ended it. #}
+        {% if state.reason and not state.pause and not state.notice
+              and phase in ['starting', 'charging', 'paused', 'scheduled']
+              and state.reason not in ['Manual stop', 'Scheduled start cancelled', 'Peak pause cancelled',
+                                       'Plug switched off'] %}
+          {% set state.notice = 'session_ended' %}
+        {% endif %}
         {{ {'session':state.next, 'relay':state.relay, 'notice':state.notice} }}
+      # The longest state, a battery-sensor charging session, encodes to 252 of the helper's 255
+      # characters. A longer state is not saved, and the relay is then never switched on.
       encoded: "{{ 'v1:' ~ (decision.session | to_json(sort_keys=true)) }}"
   - if: "{{ decision.relay == 'off' }}"
     then:
@@ -885,17 +900,26 @@ actions:
               value: "{{ dashboard_value }}"
   # Notifications run last, so a slow or failing user action cannot hold up
   # the relay, session, or dashboard updates above.
-  - if: "{{ decision.notice in ['check_relay', 'scheduled_start', 'reminder'] }}"
+  - if: "{{ decision.notice in ['check_relay', 'scheduled_start', 'reminder', 'session_ended'] }}"
     then:
       - variables:
           notification_kind: "{{ decision.notice }}"
+          # A session that reached its target finished; any other end interrupted it.
+          notification_finished: >-
+            {{ decision.notice == 'session_ended' and decision.session.get('status') in
+               ['Charge complete (power estimate)', '80% mode power cutoff reached', 'Battery-saver target reached'] }}
           notification_title: >-
             {{ this.attributes.get('friendly_name', 'E-bike charger') if this else 'E-bike charger' }}:
-            {{ {'check_relay': 'Shutoff unconfirmed', 'scheduled_start': 'Scheduled charging started',
+            {{ ('Charging finished' if notification_finished else 'Charging stopped')
+               if decision.notice == 'session_ended' else
+               {'check_relay': 'Shutoff unconfirmed', 'scheduled_start': 'Scheduled charging started',
                 'reminder': 'Off-peak pricing started'}[decision.notice] }}
           notification_message: >-
             {% if decision.notice == 'check_relay' %}{{ decision.session.status }}. Check the plug in person.
             Charging starts are blocked until Home Assistant confirms the relay is off.
+            {%- elif decision.notice == 'session_ended' %}{{ decision.session.status }}.
+            {%- if not notification_finished %} Start a new session from the dashboard if the battery needs
+            more charge.{% endif %}
             {%- elif decision.notice == 'scheduled_start' %}Off-peak pricing has started, so the scheduled
             charging session is starting. Stay home and awake to supervise it.
             {%- else %}Off-peak pricing has started. Start charging only if you can remain home and awake
@@ -904,7 +928,7 @@ actions:
           # replaces that automation's off-peak reminder.
           notification_id: >-
             {{ (this.entity_id if this else 'automation.ebike_charger') | replace('.', '_')
-               ~ ('_check_relay' if decision.notice == 'check_relay' else '_off_peak') }}
+               ~ {'check_relay': '_check_relay', 'session_ended': '_session'}.get(decision.notice, '_off_peak') }}
       - action: persistent_notification.create
         data:
           notification_id: "{{ notification_id }}"

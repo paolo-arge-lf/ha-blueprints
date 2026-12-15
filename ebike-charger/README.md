@@ -101,6 +101,9 @@ Things this pair taught the blueprint:
   it does.
 - **Off-peak reminder.** A notification when off-peak pricing starts and no
   session is active.
+- **Session alerts.** A notification when charging finishes, or when a
+  session you expected to continue stops, such as after a restart or a
+  fault, with the reason.
 - **Phone notifications.** Optional actions send the same alerts to your
   phone, and you pick which ones. Each automation keeps its own
   notifications, so two chargers do not overwrite each other's alerts.
@@ -158,11 +161,12 @@ helper's dialog, or from the dashboard and its Settings page.
    Automations & scenes → Blueprints → Import blueprint** and paste the
    blueprint URL.
 3. Select **Supervised off-peak e-bike charger → Create automation**, and
-   pick the plug and its sensors. All 12 helpers are already filled in
-   with the entity IDs from the table above, so check them, and change any
-   you named differently. If you skipped the two optional cutoff helpers,
-   leave their inputs as they are: the 80% rule then uses **At or above**
-   and the cutoff time under **Power detection and timing**. Leave **Power
+   pick the plug and its sensors, and set **Peak days** for your tariff.
+   The collapsed **Helpers** section is already filled in with the entity
+   IDs from the table above. Expand it only if you named a helper
+   differently. If you skipped the two optional cutoff helpers, leave their
+   inputs as they are: the 80% rule then uses **At or above** and the
+   cutoff time under **Power detection and timing**. Leave **Power
    detection and timing** and **Battery sensor** at their defaults for now.
    Save it as **E-bike charger**.
 
@@ -181,10 +185,17 @@ Only one automation may use a given pair of text helpers.
 
 ## Phone notifications
 
-The automation always creates a Home Assistant notification for three
-events: **Shutoff unconfirmed** (the plug did not report `off`),
-**Scheduled charging started**, and the **Off-peak reminder**. Each title
-starts with the automation's name. To also get them on your phone, add an
+The automation always creates a Home Assistant notification for four
+events. Each title starts with the automation's name.
+
+| Event | `notification_kind` | When |
+| --- | --- | --- |
+| **Shutoff unconfirmed** | `check_relay` | The plug did not report `off` after a stop. |
+| **Charging finished** or **Charging stopped** | `session_ended` | A session reached its target, or a session you did not stop ended, such as after a restart, stale readings, or peak pricing. The message gives the reason. |
+| **Scheduled charging started** | `scheduled_start` | A start you scheduled for off-peak began. |
+| **Off-peak pricing started** | `reminder` | Peak ended and no session is running. |
+
+ To also get them on your phone, add an
 action under **Phone notifications → Notification actions**. For the
 Home Assistant Companion app:
 
@@ -195,11 +206,10 @@ Home Assistant Companion app:
     message: "{{ notification_message }}"
 ```
 
-**Run them for** picks which of the three events also run your actions.
-Clear **Off-peak reminder** if a daily reminder is too much. The variable
-`notification_kind` holds `check_relay`, `scheduled_start`, or `reminder`,
-for actions that treat them differently. For example, an iPhone can make
-the shutoff alert break through Focus:
+**Run them for** picks which events also run your actions. Clear
+**Off-peak reminder** if a daily reminder is too much. Use
+`notification_kind` in actions that treat the events differently. For
+example, an iPhone can make the shutoff alert break through Focus:
 
 ```yaml
 - action: notify.mobile_app_your_phone
@@ -272,8 +282,40 @@ The button changes with the state: **Schedule for off-peak** during peak,
 while a session is active, paused, or waiting for shutoff. Turning
 **Off-peak only** off cancels a scheduled start or a peak-pause resume.
 
-A Home Assistant restart ends any session and switches the plug off. An
-automation reload keeps the session and its deadlines.
+A Home Assistant restart ends any session and switches the plug off, and
+you get a **Charging stopped** notification. An automation reload keeps
+the session and its deadlines.
+
+Who can do what:
+
+- **Start** needs a person: the dashboard, the Companion app, a voice
+  assistant, or the plug's own button. A **Start** press from another
+  automation or script is ignored, so nothing starts charging while no one
+  is around.
+- **Stop** works from anywhere. To end charging at bedtime or when everyone
+  leaves, press **Ebike Charger Stop** from that automation
+  (`input_button.press`).
+- **The plug's switch** is the charger's. Turning it on from Home Assistant
+  directly, not with **Start**, gets it switched back off.
+
+## Before regular use
+
+Work through this list once, with the bike's charger plugged in and someone
+watching:
+
+1. The plug's rating covers the charger's input, and the plug's
+   **Power-on behavior** is **Off**.
+2. **Peak start**, **Peak end**, and **Peak days** match your tariff.
+3. The 80% cutoff is **0 W**, or a value you checked against the bike's
+   battery display. See **Tuning**.
+4. **Stop** works: start a session, press **Stop charging**, and check that
+   the plug reports `off` within a few seconds.
+5. A full charge ends on its own: the session stops with **Charge
+   complete**, the plug switches off, and you get **Charging finished**.
+6. Phone notifications arrive. To test without the plug switching on, set
+   **Peak end** a couple of minutes ahead while nothing is charging. At
+   that time you get **Off-peak pricing started**. Set it back afterwards.
+7. The session time limit suits the charger and battery instructions.
 
 ## Tuning
 
@@ -302,8 +344,9 @@ under **Battery sensor**. It replaces the wattage rule for 80% sessions.
 
 ## Troubleshooting
 
-- **Start does nothing.** Read the status line on the dashboard, or the
-  `status` in the **Ebike Charger Session** helper. Common reasons: the
+- **Start does nothing.** A press from another automation or script is
+  ignored by design. Otherwise read the status line on the dashboard, or
+  the `status` in the **Ebike Charger Session** helper. Common reasons: the
   maximum runtime is not set, the text helpers' maximum length is not 255,
   the plug is not reporting `off`, the power sensor is not in W, or the
   80% rule has no cutoff and no battery sensor.
@@ -317,16 +360,32 @@ under **Battery sensor**. It replaces the wattage rule for 80% sessions.
 - **No notification on the phone.** Check that the event is selected under
   **Run them for**, then open the automation's latest trace with a
   notification and look for an error in your action.
+- **The plug switches back off when turned on from Home Assistant.** Use
+  **Start**, or the plug's own button, to charge.
 - **The automation's traces show many runs every 5 seconds.** That is the
   watchdog that enforces the deadlines and stale cutoffs. Runs while no
-  session is active stop at the condition and change nothing.
+  session is active stop at the condition and change nothing. Open a trace
+  soon after the event you want to inspect: Home Assistant keeps only the
+  last 25.
+- **"Maximum number of runs exceeded" warnings in the log.** More than 25 runs were queued,
+  so Home Assistant dropped some. A slow phone notification action is the
+  usual cause. Remove any waits or delays from it.
 
 ## Changelog
 
-- **1.2** The optional cutoff condition and duration inputs also default
-  to the helper table's entity IDs, so the dashboard's **Stop when power
-  is** and **For** settings take effect without extra setup. An optional
-  helper that does not exist falls back to the built-in setting.
+- **1.2**
+  - The optional cutoff condition and duration inputs also default to the
+    helper table's entity IDs, so the dashboard's **Stop when power is** and
+    **For** settings take effect without extra setup. An optional helper
+    that does not exist falls back to the built-in setting.
+  - **Stop** accepts presses from other automations and scripts, so a
+    bedtime or leaving-home routine can end charging. **Start** still needs
+    a person.
+  - New **Charging finished** and **Charging stopped** notifications.
+  - The helpers move into one collapsed **Helpers** section, so the editor
+    shows only the plug, peak days, and phone notifications up front.
+  - Home Assistant logs a warning when it drops a queued run.
+  - A **Before regular use** checklist.
 - **1.1** The required helper inputs default to the entity IDs in the
   helper table, so the automation editor fills them in.
 - **1.0** First public release.
