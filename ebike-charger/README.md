@@ -158,11 +158,13 @@ helper's dialog, or from the dashboard and its Settings page.
    Automations & scenes → Blueprints → Import blueprint** and paste the
    blueprint URL.
 3. Select **Supervised off-peak e-bike charger → Create automation**, and
-   pick the plug and its sensors. The required helpers are already filled
-   in with the entity IDs from the table above, so check them, and change
-   any you named differently. Pick the two optional cutoff helpers if you
-   created them. Leave **Power detection and timing** and **Battery sensor**
-   at their defaults for now. Save it as **E-bike charger**.
+   pick the plug and its sensors. All 12 helpers are already filled in
+   with the entity IDs from the table above, so check them, and change any
+   you named differently. If you skipped the two optional cutoff helpers,
+   leave their inputs as they are: the 80% rule then uses **At or above**
+   and the cutoff time under **Power detection and timing**. Leave **Power
+   detection and timing** and **Battery sensor** at their defaults for now.
+   Save it as **E-bike charger**.
 
    ![The blueprint's Charger plug and Dashboard controls inputs](images/blueprint-inputs.png)
 
@@ -321,6 +323,10 @@ under **Battery sensor**. It replaces the wattage rule for 80% sessions.
 
 ## Changelog
 
+- **1.2** The optional cutoff condition and duration inputs also default
+  to the helper table's entity IDs, so the dashboard's **Stop when power
+  is** and **For** settings take effect without extra setup. An optional
+  helper that does not exist falls back to the built-in setting.
 - **1.1** The required helper inputs default to the entity IDs in the
   helper table, so the automation editor fills them in.
 - **1.0** First public release.

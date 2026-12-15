@@ -135,10 +135,11 @@ blueprint:
           description: >-
             Dropdown helper with the options `At or above` and `Below`. The
             rule stops a session when the power stays in that range of the
-            cutoff wattage. Without it, the rule uses `At or above`. Use
-            `Below` only for a charger whose power falls as the battery
-            fills, and check its startup draw first.
-          default: ""
+            cutoff wattage. When this is empty or the helper does not
+            exist, the rule uses `At or above`. Use `Below` only for a
+            charger whose power falls as the battery fills, and check its
+            startup draw first.
+          default: input_select.ebike_charger_cutoff_condition
           selector:
             entity:
               filter:
@@ -146,9 +147,10 @@ blueprint:
         cutoff_duration_helper:
           name: 80% cutoff duration (optional)
           description: >-
-            Number helper in minutes. Without it, the rule uses the cutoff
-            time under Power detection and timing.
-          default: ""
+            Number helper in minutes. When this is empty or the helper does
+            not exist, the rule uses the cutoff time under Power detection
+            and timing.
+          default: input_number.ebike_charger_cutoff_duration
           selector:
             entity:
               filter:
@@ -503,10 +505,14 @@ actions:
            else (peak_today and clock >= peak_start) or (peak_yesterday and clock < peak_end)) }}
       eligible_day: "{{ peak_today if peak_start < peak_end else peak_yesterday }}"
       cutoff_80_watts: "{{ states(cutoff_helper) | float(0) }}"
-      cutoff_condition: "{{ states(cutoff_condition_helper) if cutoff_condition_helper else 'At or above' }}"
+      # An optional helper that is not selected, or selected but never created, falls back to the
+      # built-in setting. One that exists but is unavailable or invalid makes the 80% rule unavailable.
+      cutoff_condition: >-
+        {{ states(cutoff_condition_helper)
+           if cutoff_condition_helper and states[cutoff_condition_helper] is not none else 'At or above' }}
       cutoff_seconds: >-
-        {{ (states(cutoff_duration_helper) | float(0) * 60) | int if cutoff_duration_helper
-           else cutoff_80_seconds }}
+        {{ (states(cutoff_duration_helper) | float(0) * 60) | int
+           if cutoff_duration_helper and states[cutoff_duration_helper] is not none else cutoff_80_seconds }}
       cutoff_changed_ms: >-
         {% set changed = namespace(ms=0) %}
         {% for helper in [cutoff_helper, cutoff_condition_helper, cutoff_duration_helper] | select %}
