@@ -50,6 +50,14 @@ can remain home and awake for the session.
   check occupancy or wakefulness.
 - **Stop charging** cancels the session immediately. A manual plug shutoff
   also ends it. Require a fresh start after either action.
+- Accept a Start press only from a person: one whose context has a user,
+  such as the dashboard, the Companion app, or a voice assistant. Ignore a
+  Start press from another automation or script. Accept a Stop press from
+  any source, so other automations can end charging. A helper reload or a
+  restart, where the button's previous state is missing or `unavailable`,
+  is not a press.
+- With no session, switch off a relay that Home Assistant turned on
+  directly. Only **Start** or the plug's own button begins a session.
 - With Off-Peak on and the 80% toggle off, a full-charge session starts
   outside peak hours and stops when peak pricing takes effect.
 - With both toggles on, a session starts outside peak hours and applies the 80%
@@ -72,8 +80,9 @@ can remain home and awake for the session.
   `input_number.ebike_charger_cutoff_watts`. Setting it to 0 W disables the
   wattage-based rule. When the optional condition
   (`input_select.ebike_charger_cutoff_condition`) or duration
-  (`input_number.ebike_charger_cutoff_duration`, in minutes) helper is
-  configured, it must also be valid, or the rule counts as unavailable. An unverified cutoff is for a supervised test only.
+  (`input_number.ebike_charger_cutoff_duration`, in minutes) helper exists,
+  it must also be valid, or the rule counts as unavailable. A selected
+  optional helper that does not exist counts as not configured. An unverified cutoff is for a supervised test only.
   If neither source is configured, leave the plug off. Manual stop, faults,
   the startup no-charge check, charge completion, and the session deadline
   apply to all four modes.
@@ -185,13 +194,21 @@ can remain home and awake for the session.
 
 ## Blueprint inputs
 
-- Default each required helper input to the entity ID that the helper table
-  and `helpers.yaml` create, so the automation editor fills them in. Leave
-  the optional cutoff condition and duration helpers without a default, so
-  the wattage rule falls back to **At or above** and the built-in duration
-  when the user does not create them. A default that points to a missing
-  helper gets no special handling: the start checks above apply as for any
-  unavailable helper.
+- Default every helper input, required and optional, to the entity ID that
+  the helper table and `helpers.yaml` create, so the automation editor
+  fills them in and the dashboard's settings take effect.
+- Treat an optional cutoff condition or duration helper that does not exist
+  as not configured: the wattage rule falls back to **At or above** and the
+  built-in duration. One that exists but is unavailable or invalid makes
+  the rule unavailable, as above.
+- A required helper that does not exist gets no special handling: the start
+  checks above apply as for any unavailable helper.
+- Group the helper inputs in one collapsed **Helpers** section after the
+  plug, tariff, and notification inputs, so the editor opens with only the
+  choices each user makes. Every input in a collapsed section has a
+  default.
+- Queue up to 25 runs and log a warning when a run is dropped, so a stuck
+  action never discards a Stop press silently.
 
 ## Device mapping and verification
 
@@ -309,14 +326,20 @@ cached value or receiving an out-of-order report leaves freshness unchanged.
 ## Notifications
 
 - Create a Home Assistant notification for an unconfirmed shutoff, a
-  scheduled start that begins, and the off-peak reminder. Start each title
-  with the automation's name. Derive notification IDs from the
-  automation's entity ID: one for shutoff alerts, and one shared by the
+  session that ends without the user stopping it, a scheduled start that
+  begins, and the off-peak reminder. Start each title with the
+  automation's name. Derive notification IDs from the automation's entity
+  ID: one for shutoff alerts, one for session ends, and one shared by the
   scheduled start and the reminder, so a scheduled start replaces that
   automation's reminder and two charger automations keep separate
   notifications.
+- Send a session-end notice when a starting, charging, paused, or
+  scheduled session ends. Title it **Charging finished** for charge
+  complete and the 80% target, and **Charging stopped** otherwise, with the
+  reason as the message. Skip it for Stop, a plug shutoff, a cancelled
+  scheduled start or peak pause, and a pause for peak pricing.
 - Optionally run user-supplied notification actions after the Home
-  Assistant notification, for the events the user selects (all three by
+  Assistant notification, for the events the user selects (all four by
   default). Give the actions `notification_kind`, `notification_title`, and
   `notification_message`. Notify last in a run, after relay commands,
   session state, and dashboard updates, so a slow or failing action cannot
@@ -359,7 +382,10 @@ dashboard reflects them.
 | Relay confirmation or power recovery              | Test `unknown` and `unavailable` before start, during charging, and during shutoff. Starts require confirmed `off`. Loss of relay status during charging ends the session as a fault. Unconfirmed shutoff alerts the user and blocks starts. On reconnect, retry shutoff if the relay reports `on`. Power restoration does not trigger a start. |
 | Phone notification | With a mobile notification action and all three events selected, an unconfirmed shutoff, a scheduled start, and an off-peak reminder each create a Home Assistant notification titled with the automation's name and run the action with the same title and message. Clearing **Off-peak reminder** keeps the Home Assistant reminder but skips the action. A failing action leaves the relay command, session state, and dashboard update in place. |
 | Two charger automations | Each automation's shutoff alert and off-peak notification use IDs based on its own entity ID, so one charger's notification never replaces the other's. |
-| Helper input defaults | Creating an automation after creating the helpers from the table fills in all ten required helper inputs and leaves the two optional cutoff helpers empty. With the session or runtime helper missing, **Start charging** leaves the relay off. |
+| Helper input defaults | Creating an automation after creating the helpers from the table fills in all twelve helper inputs, and changing **Stop when power is** or **For** on the dashboard changes the wattage rule. Without the two optional helpers, the defaults still apply and the rule uses **At or above** and the built-in duration. With the session or runtime helper missing, **Start charging** leaves the relay off. |
+| Start and Stop sources | A Start press from the dashboard starts a session. A Start press from another automation leaves the relay off and the session unchanged. A Stop press from another automation ends an active, paused, or scheduled session. Reloading the button helpers or restarting does not count as a press. |
+| Relay turned on from Home Assistant | With no session, turning the plug on from the Home Assistant UI switches it back off. A press of the plug's own button starts a session. |
+| Session-end notices | A charge that completes sends **Charging finished**. A restart during a scheduled start, stale power telemetry during charging, and peak start during a full off-peak session each send **Charging stopped** with the reason. Stop, a plug shutoff, and a pause for peak pricing send none. |
 | Completed or cancelled session                    | A later sensor update or tariff boundary leaves the plug off.                                                                                                                                                                                                                                                                                   |
 | Dashboard power and relay history | The chart plots recorded watts against time for 6 hours. When an observed OFF follows an ON, show the OFF time, the session duration, and the last eligible wattage saved before shutoff. A 0 W report after the relay turns off leaves the saved OFF wattage unchanged. |
 | Dashboard on a phone | At 360 px wide, the status, Start/Stop button, toggles, warning, tariff bar, last session, and chart fit on one screen without the tariff bar or its legend wrapping, and **noon** is centered under the bar. At 320 px wide, the 48-block bar still fits on one line. The gear opens Settings, whose labels are not cut off, and the back arrow returns to the main view. The gray supervision reminder shows one line while idle and the longer text while a session is scheduled or active. |
