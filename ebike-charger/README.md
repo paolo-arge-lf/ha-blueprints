@@ -30,11 +30,10 @@ toggles, today's tariff as a colored 24-hour bar, the last session, and
 
 ![The companion dashboard on a phone: charging, scheduled for off-peak, and the Settings page](images/overview.png)
 
-> **Safety.** This is a convenience automation, not a safety device. Use
-> the bike maker's charger and follow its instructions. Start a session
-> only while someone is home and awake to supervise it, and stop it before
-> leaving or going to sleep. Check that the plug really turns off before
-> leaving the charger unattended. Home Assistant cannot switch off a plug
+> **Safety.** This automation is for convenience, not fire or battery
+> protection. Use the bike maker's charger, charge only while someone is
+> home and awake, and check that the plug actually switches off before
+> leaving the battery unattended. Home Assistant cannot switch off a plug
 > that is offline.
 
 ## Tested hardware
@@ -91,7 +90,9 @@ Things this pair taught the blueprint:
 - **Works from the plug.** The plug's own button acts like the dashboard
   button: a press starts or schedules a session with the current toggles,
   and a press during a session stops it. A start that is blocked switches
-  the plug back off.
+  the plug back off. This needs a plug whose integration reports a local
+  button press to Home Assistant as a switch change, as the GRILLPLATS
+  does over Matter.
 - **Fail-safe stops.** The session ends at its deadline, when power
   readings go stale, when no charging is detected after start, on a manual
   plug shutoff, or after a Home Assistant restart.

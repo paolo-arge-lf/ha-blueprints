@@ -3,23 +3,30 @@ blueprint:
   description: |-
     Charges an e-bike through a smart plug with power monitoring, shifts charging to off-peak hours, and switches the plug off when the session ends.
 
+    Setup guide, helper list, and companion dashboard: [ha-blueprints/ebike-charger](https://github.com/paolo-arge-lf/ha-blueprints/tree/main/ebike-charger)
+
     **What it does**
-    - One **Start** and one **Stop** button. Two toggles choose the charge target (full, or an 80% estimate) and whether charging waits for off-peak hours. The plug's own button works the same way: a press while idle starts (or schedules) a session, and a press during a session stops it.
-    - Ends the session on charge completion (power drops below the completion level), the 80% rule, the session deadline, stale power readings, a manual plug shutoff, or a Home Assistant restart.
-    - The 80% rule uses a battery percentage sensor when you configure one. Otherwise it stops after the power stays at or above a cutoff wattage (or below it, with an optional condition helper) for a set time. The wattage rule is an estimate, so check it against the bike's own battery display.
-    - With off-peak only on, a Start during peak schedules the session to begin when off-peak pricing starts, and notifies you when it does.
-    - An 80% off-peak session pauses for peak pricing and resumes after peak within its original deadline.
-    - Retries shutoff and sends a notification when the plug does not confirm that it is off, and blocks new starts until it does.
-    - Sends a reminder when off-peak pricing starts.
-    - Optional notification actions send the same alerts to your phone.
+    - One **Start** and one **Stop** button. Two toggles choose the charge target (full, or about 80%) and whether charging waits for off-peak hours.
+    - The plug's own button works the same way: a press while idle starts (or schedules) a session, and a press during a session stops it. This needs a plug whose integration reports a local button press to Home Assistant as a switch change.
+    - Stops at 80% using a battery percentage sensor if you have one. Otherwise it estimates 80% by watching for the power to cross a wattage you set, for a set time.
+    - Ends the session on charge completion, the session deadline, stale power readings, a manual plug shutoff, or a Home Assistant restart.
+    - With **Off-peak only** on, a Start during peak schedules the session for when off-peak pricing begins, and notifies you when it starts. An 80% session pauses for peak pricing and resumes afterwards within its original deadline.
+    - Retries shutoff and notifies you when the plug does not confirm that it is off, and blocks new starts until it does.
+    - Reminds you when off-peak pricing starts. Optional actions send these alerts to your phone.
 
     **Requirements**
-    - A switch for the charger plug and a power sensor in W that reports regularly. A cumulative energy sensor in kWh is optional and keeps readings fresh when the wattage stays steady.
-    - Helpers: two buttons, two toggles, two time-only date/time helpers, two number helpers (80% cutoff in W, maximum runtime in minutes), and two text helpers with a maximum length of 255. A dropdown for the cutoff condition and a number helper for its duration are optional.
-    - Tested with a Lectric 1-pin battery charger on an IKEA GRILLPLATS Matter plug. The Blueprints Exchange post lists the helpers and includes a companion dashboard.
+    - A smart plug with a switch and a power sensor in W. A cumulative energy sensor in kWh is optional and keeps readings fresh when the wattage stays steady.
+    - These helpers:
+      - 2 buttons: Start, Stop
+      - 2 toggles: Stop at 80%, Off-peak only
+      - 2 date/time helpers, time only: Peak start, Peak end
+      - 2 numbers: 80% cutoff (W), Maximum runtime (min)
+      - 2 texts with a maximum length of 255: Session state, Dashboard data
+      - Optional: 1 dropdown (cutoff condition) and 1 number (cutoff duration, min)
+    - Tested with a Lectric 1-pin battery charger on an IKEA GRILLPLATS Matter plug.
 
     **Safety**
-    This is a convenience automation, not a safety device. Use the bike maker's charger and follow its instructions. Start a session only while someone is home and awake to supervise it, and stop it before leaving or going to sleep. Check that the plug really turns off before leaving the charger unattended.
+    This automation is for convenience, not fire or battery protection. Use the bike maker's charger, charge only while someone is home and awake, and check that the plug actually switches off before leaving the battery unattended.
   author: Paolo Argentieri (paolo-arge-lf)
   source_url: https://github.com/paolo-arge-lf/ha-blueprints/blob/main/ebike-charger/ebike-charger.yaml
   domain: automation
