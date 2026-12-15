@@ -71,6 +71,7 @@ blueprint:
         start_button:
           name: Start button
           description: Button helper the dashboard presses to start or schedule a session.
+          default: input_button.ebike_charger_start
           selector:
             entity:
               filter:
@@ -78,6 +79,7 @@ blueprint:
         stop_button:
           name: Stop button
           description: Button helper that stops a session or cancels a scheduled start.
+          default: input_button.ebike_charger_stop
           selector:
             entity:
               filter:
@@ -85,6 +87,7 @@ blueprint:
         limit_80_toggle:
           name: Stop at 80% toggle
           description: Toggle that selects the 80% stop rule for the next start.
+          default: input_boolean.ebike_charger_limit_80
           selector:
             entity:
               filter:
@@ -94,6 +97,7 @@ blueprint:
           description: >-
             Toggle that makes the next start wait for off-peak hours. Turning
             it off during a peak pause cancels the resume.
+          default: input_boolean.ebike_charger_off_peak_only
           selector:
             entity:
               filter:
@@ -101,6 +105,7 @@ blueprint:
         peak_start_helper:
           name: Peak start
           description: Time-only date/time helper.
+          default: input_datetime.ebike_charger_peak_start
           selector:
             entity:
               filter:
@@ -110,6 +115,7 @@ blueprint:
           description: >-
             Time-only date/time helper. An end earlier than the start means the
             peak window crosses midnight.
+          default: input_datetime.ebike_charger_peak_end
           selector:
             entity:
               filter:
@@ -119,6 +125,7 @@ blueprint:
           description: >-
             Number helper in W used by the wattage-based 80% rule. Set it to
             0 to disable the rule.
+          default: input_number.ebike_charger_cutoff_watts
           selector:
             entity:
               filter:
@@ -151,6 +158,7 @@ blueprint:
           description: >-
             Number helper in minutes. Each session ends at the deadline set
             when it started.
+          default: input_number.ebike_charger_max_runtime_minutes
           selector:
             entity:
               filter:
@@ -162,6 +170,7 @@ blueprint:
         session_helper:
           name: Session text helper
           description: Text helper with a maximum length of 255. Holds the session state.
+          default: input_text.ebike_charger_session
           selector:
             entity:
               filter:
@@ -171,6 +180,7 @@ blueprint:
           description: >-
             Text helper with a maximum length of 255. Holds the last ON and OFF
             times, wattage, and energy reading for the dashboard.
+          default: input_text.ebike_charger_display
           selector:
             entity:
               filter:
