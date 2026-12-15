@@ -170,7 +170,7 @@ helper's dialog, or from the dashboard and its Settings page.
    detection and timing** and **Battery sensor** at their defaults for now.
    Save it as **E-bike charger**.
 
-   ![The blueprint's Charger plug and Dashboard controls inputs](images/blueprint-inputs.png)
+   ![The automation editor: the plug, peak days, and phone notifications up front, with Helpers, timing, and the battery sensor collapsed](images/blueprint-inputs.png)
 
 4. Optionally, add actions under **Phone notifications**. See **Phone
    notifications** below.
