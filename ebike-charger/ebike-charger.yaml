@@ -1,0 +1,892 @@
+blueprint:
+  name: Supervised off-peak e-bike charger
+  description: |-
+    Charges an e-bike through a smart plug with power monitoring, shifts charging to off-peak hours, and switches the plug off when the session ends.
+
+    **What it does**
+    - One **Start** and one **Stop** button. Two toggles choose the charge target (full, or an 80% estimate) and whether charging waits for off-peak hours. The plug's own button works the same way: a press while idle starts (or schedules) a session, and a press during a session stops it.
+    - Ends the session on charge completion (power drops below the completion level), the 80% rule, the session deadline, stale power readings, a manual plug shutoff, or a Home Assistant restart.
+    - The 80% rule uses a battery percentage sensor when you configure one. Otherwise it stops after the power stays at or above a cutoff wattage (or below it, with an optional condition helper) for a set time. The wattage rule is an estimate, so check it against the bike's own battery display.
+    - With off-peak only on, a Start during peak schedules the session to begin when off-peak pricing starts, and notifies you when it does.
+    - An 80% off-peak session pauses for peak pricing and resumes after peak within its original deadline.
+    - Retries shutoff and sends a notification when the plug does not confirm that it is off, and blocks new starts until it does.
+    - Sends a reminder when off-peak pricing starts.
+    - Optional notification actions send the same alerts to your phone.
+
+    **Requirements**
+    - A switch for the charger plug and a power sensor in W that reports regularly. A cumulative energy sensor in kWh is optional and keeps readings fresh when the wattage stays steady.
+    - Helpers: two buttons, two toggles, two time-only date/time helpers, two number helpers (80% cutoff in W, maximum runtime in minutes), and two text helpers with a maximum length of 255. A dropdown for the cutoff condition and a number helper for its duration are optional.
+    - Tested with a Lectric 1-pin battery charger on an IKEA GRILLPLATS Matter plug. The Blueprints Exchange post lists the helpers and includes a companion dashboard.
+
+    **Safety**
+    This is a convenience automation, not a safety device. Use the bike maker's charger and follow its instructions. Start a session only while someone is home and awake to supervise it, and stop it before leaving or going to sleep. Check that the plug really turns off before leaving the charger unattended.
+  author: Paolo Argentieri (paolo-arge-lf)
+  source_url: https://github.com/paolo-arge-lf/ha-blueprints/blob/main/ebike-charger/ebike-charger.yaml
+  domain: automation
+  homeassistant:
+    min_version: 2024.10.0
+  input:
+    plug:
+      name: Charger plug
+      icon: mdi:power-plug
+      input:
+        relay:
+          name: Plug switch
+          description: Switch that powers the charger.
+          selector:
+            entity:
+              filter:
+                - domain: switch
+        power_sensor:
+          name: Power sensor
+          description: Plug power in W.
+          selector:
+            entity:
+              filter:
+                - domain: sensor
+                  device_class: power
+        energy_sensor:
+          name: Energy sensor (optional)
+          description: >-
+            Plug's cumulative energy in kWh. Changes in this counter count as
+            fresh readings while the wattage stays steady. Leave empty if the
+            plug reports power regularly.
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain: sensor
+                  device_class: energy
+    controls:
+      name: Dashboard controls
+      icon: mdi:gesture-tap-button
+      input:
+        start_button:
+          name: Start button
+          description: Button helper the dashboard presses to start or schedule a session.
+          selector:
+            entity:
+              filter:
+                - domain: input_button
+        stop_button:
+          name: Stop button
+          description: Button helper that stops a session or cancels a scheduled start.
+          selector:
+            entity:
+              filter:
+                - domain: input_button
+        limit_80_toggle:
+          name: Stop at 80% toggle
+          description: Toggle that selects the 80% stop rule for the next start.
+          selector:
+            entity:
+              filter:
+                - domain: input_boolean
+        off_peak_toggle:
+          name: Off-peak only toggle
+          description: >-
+            Toggle that makes the next start wait for off-peak hours. Turning
+            it off during a peak pause cancels the resume.
+          selector:
+            entity:
+              filter:
+                - domain: input_boolean
+        peak_start_helper:
+          name: Peak start
+          description: Time-only date/time helper.
+          selector:
+            entity:
+              filter:
+                - domain: input_datetime
+        peak_end_helper:
+          name: Peak end
+          description: >-
+            Time-only date/time helper. An end earlier than the start means the
+            peak window crosses midnight.
+          selector:
+            entity:
+              filter:
+                - domain: input_datetime
+        cutoff_helper:
+          name: 80% cutoff wattage
+          description: >-
+            Number helper in W used by the wattage-based 80% rule. Set it to
+            0 to disable the rule.
+          selector:
+            entity:
+              filter:
+                - domain: input_number
+        cutoff_condition_helper:
+          name: 80% cutoff condition (optional)
+          description: >-
+            Dropdown helper with the options `At or above` and `Below`. The
+            rule stops a session when the power stays in that range of the
+            cutoff wattage. Without it, the rule uses `At or above`. Use
+            `Below` only for a charger whose power falls as the battery
+            fills, and check its startup draw first.
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain: input_select
+        cutoff_duration_helper:
+          name: 80% cutoff duration (optional)
+          description: >-
+            Number helper in minutes. Without it, the rule uses the cutoff
+            time under Power detection and timing.
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain: input_number
+        runtime_helper:
+          name: Maximum charging runtime
+          description: >-
+            Number helper in minutes. Each session ends at the deadline set
+            when it started.
+          selector:
+            entity:
+              filter:
+                - domain: input_number
+    storage:
+      name: Session storage
+      icon: mdi:database
+      input:
+        session_helper:
+          name: Session text helper
+          description: Text helper with a maximum length of 255. Holds the session state.
+          selector:
+            entity:
+              filter:
+                - domain: input_text
+        dashboard_helper:
+          name: Dashboard text helper
+          description: >-
+            Text helper with a maximum length of 255. Holds the last ON and OFF
+            times, wattage, and energy reading for the dashboard.
+          selector:
+            entity:
+              filter:
+                - domain: input_text
+    tariff:
+      name: Tariff
+      icon: mdi:cash-clock
+      input:
+        peak_days:
+          name: Peak days
+          description: >-
+            Days with a peak window. A window that crosses midnight uses the
+            day on which it starts.
+          default: ["1", "2", "3", "4", "5", "6", "7"]
+          selector:
+            select:
+              multiple: true
+              options:
+                - { value: "1", label: Monday }
+                - { value: "2", label: Tuesday }
+                - { value: "3", label: Wednesday }
+                - { value: "4", label: Thursday }
+                - { value: "5", label: Friday }
+                - { value: "6", label: Saturday }
+                - { value: "7", label: Sunday }
+    notifications:
+      name: Phone notifications (optional)
+      icon: mdi:cellphone-message
+      input:
+        notify_actions:
+          name: Notification actions
+          description: >-
+            Actions that run after each Home Assistant notification, such as
+            a `notify.mobile_app_*` action. Use `{{ notification_title }}` and
+            `{{ notification_message }}` in their data, and
+            `{{ notification_kind }}` (`check_relay`, `scheduled_start`, or
+            `reminder`) to tell them apart. Keep them quick, without waits or
+            delays, because they run inside the charger's control loop.
+          default: []
+          selector:
+            action: {}
+        notify_events:
+          name: Run them for
+          description: The notifications that also run the actions above.
+          default: [check_relay, scheduled_start, reminder]
+          selector:
+            select:
+              multiple: true
+              options:
+                - { value: check_relay, label: Shutoff unconfirmed }
+                - { value: scheduled_start, label: Scheduled charging started }
+                - { value: reminder, label: Off-peak reminder }
+    timing:
+      name: Power detection and timing
+      icon: mdi:timer-cog-outline
+      collapsed: true
+      input:
+        draw_watts:
+          name: Charging detected above
+          description: A fresh reading above this wattage after relay-on confirms charging.
+          default: 10
+          selector:
+            number: { min: 1, max: 500, step: 1, unit_of_measurement: W, mode: box }
+        draw_seconds:
+          name: Charging confirmation time
+          description: How long the power must stay above the detection wattage. 0 accepts the first reading.
+          default: 0
+          selector:
+            number: { min: 0, max: 600, step: 1, unit_of_measurement: s, mode: box }
+        startup_grace_seconds:
+          name: Startup grace period
+          description: Readings in this period after relay-on are ignored.
+          default: 0
+          selector:
+            number: { min: 0, max: 600, step: 1, unit_of_measurement: s, mode: box }
+        startup_timeout_seconds:
+          name: Startup timeout
+          description: >-
+            Ends the session if charging is not detected in time. Must exceed
+            the grace period plus the confirmation time.
+          default: 30
+          selector:
+            number: { min: 1, max: 1800, step: 1, unit_of_measurement: s, mode: box }
+        completion_watts:
+          name: Charge complete below
+          description: Must be below the charging detection wattage.
+          default: 3
+          selector:
+            number: { min: 0.1, max: 100, step: 0.1, unit_of_measurement: W, mode: box }
+        completion_seconds:
+          name: Charge complete after
+          description: How long the power must stay below the completion wattage to end the session.
+          default: 120
+          selector:
+            number: { min: 1, max: 3600, step: 1, unit_of_measurement: s, mode: box }
+        cutoff_80_seconds:
+          name: 80% wattage cutoff time
+          description: >-
+            How long the power must stay past the 80% cutoff wattage. A
+            duration helper replaces this setting.
+          default: 120
+          selector:
+            number: { min: 1, max: 3600, step: 1, unit_of_measurement: s, mode: box }
+        gap_seconds:
+          name: Reading gap reset
+          description: >-
+            A gap this long between readings resets the completion and cutoff
+            timers. Must be above 5 s, below the stale cutoff, and longer than
+            the meter's usual reporting interval. Many plugs report energy only
+            every 60 s.
+          default: 90
+          selector:
+            number: { min: 6, max: 3600, step: 1, unit_of_measurement: s, mode: box }
+        power_stale_seconds:
+          name: Stale reading cutoff
+          description: >-
+            Ends the session when no fresh reading arrives in this time. Leave
+            room for an occasional late report.
+          default: 120
+          selector:
+            number: { min: 7, max: 7200, step: 1, unit_of_measurement: s, mode: box }
+        power_timestamp:
+          name: Power reading timestamp
+          description: >-
+            `last_reported` (recommended), `last_updated`, or the name of an
+            attribute that holds the measurement time.
+          default: last_reported
+          selector:
+            text:
+        switch_timeout_seconds:
+          name: Relay confirmation timeout
+          description: How long the plug has to report a commanded on or off before the session ends or you are notified.
+          default: 15
+          selector:
+            number: { min: 1, max: 300, step: 1, unit_of_measurement: s, mode: box }
+        stop_retry_seconds:
+          name: Shutoff retry interval
+          description: How often the automation repeats the off command while the plug still reports on.
+          default: 15
+          selector:
+            number: { min: 1, max: 300, step: 1, unit_of_measurement: s, mode: box }
+    battery:
+      name: Battery sensor (optional)
+      icon: mdi:battery-80
+      collapsed: true
+      input:
+        battery_sensor:
+          name: Battery sensor
+          description: >-
+            Verified battery percentage sensor, or a binary signal that turns on
+            at 80%. When set, it replaces the wattage rule for 80% sessions.
+          default: ""
+          selector:
+            entity: {}
+        battery_signal:
+          name: Battery signal type
+          description: Whether the battery sensor reports a percentage or an on/off signal that turns on at 80%.
+          default: percentage
+          selector:
+            select:
+              options:
+                - { value: percentage, label: Percentage }
+                - { value: limit, label: "On/off signal: on at 80%" }
+        battery_timestamp:
+          name: Battery reading timestamp
+          description: >-
+            `last_reported` (recommended), `last_updated`, or the name of an
+            attribute that holds the measurement time.
+          default: last_reported
+          selector:
+            text:
+        battery_stale_seconds:
+          name: Battery stale cutoff
+          description: Required when a battery sensor is set.
+          default: 0
+          selector:
+            number: { min: 0, max: 7200, step: 1, unit_of_measurement: s, mode: box }
+
+mode: queued
+max: 25
+max_exceeded: silent
+trace:
+  stored_traces: 25
+variables:
+  relay: !input relay
+  power_sensor: !input power_sensor
+  energy_sensor: !input energy_sensor
+  start_button: !input start_button
+  stop_button: !input stop_button
+  limit_80_toggle: !input limit_80_toggle
+  off_peak_toggle: !input off_peak_toggle
+  peak_start_helper: !input peak_start_helper
+  peak_end_helper: !input peak_end_helper
+  cutoff_helper: !input cutoff_helper
+  cutoff_condition_helper: !input cutoff_condition_helper
+  cutoff_duration_helper: !input cutoff_duration_helper
+  runtime_helper: !input runtime_helper
+  session_helper: !input session_helper
+  dashboard_helper: !input dashboard_helper
+  peak_day_values: !input peak_days
+  cutoff_80_seconds: !input cutoff_80_seconds
+  power_timestamp: !input power_timestamp
+  startup_grace_seconds: !input startup_grace_seconds
+  startup_timeout_seconds: !input startup_timeout_seconds
+  draw_watts: !input draw_watts
+  draw_seconds: !input draw_seconds
+  gap_seconds: !input gap_seconds
+  power_stale_seconds: !input power_stale_seconds
+  switch_timeout_seconds: !input switch_timeout_seconds
+  stop_retry_seconds: !input stop_retry_seconds
+  completion_watts: !input completion_watts
+  completion_seconds: !input completion_seconds
+  battery_sensor: !input battery_sensor
+  battery_timestamp: !input battery_timestamp
+  battery_signal: !input battery_signal
+  battery_stale_seconds: !input battery_stale_seconds
+  notify_events: !input notify_events
+
+triggers:
+  - trigger: state
+    entity_id: !input start_button
+    id: start
+  - trigger: state
+    entity_id: !input stop_button
+    id: stop
+  - trigger: state
+    entity_id: !input relay
+    id: relay
+  - trigger: state
+    entity_id: !input power_sensor
+    id: power
+  - trigger: time
+    at: !input peak_start_helper
+    id: peak_start
+  - trigger: time
+    at: !input peak_end_helper
+    id: reminder
+  - trigger: state
+    entity_id:
+      - !input peak_start_helper
+      - !input peak_end_helper
+    id: schedule_changed
+  - trigger: state
+    entity_id: !input cutoff_helper
+    id: cutoff_changed
+  - trigger: state
+    entity_id: !input off_peak_toggle
+    from: "on"
+    to: "off"
+    id: off_peak_disabled
+  - trigger: state
+    entity_id: !input runtime_helper
+    id: runtime_changed
+  - trigger: time_pattern
+    seconds: "/5"
+    id: watchdog
+  - trigger: event
+    event_type: automation_reloaded
+    id: reload
+  - trigger: homeassistant
+    event: start
+    id: core_start
+
+conditions:
+  - condition: template
+    value_template: >-
+      {% set id = trigger.id | default('inspect') if trigger is defined else 'inspect' %}
+      {% if id in ['start', 'stop'] %}
+        {{ trigger.to_state is not none and trigger.to_state.context.user_id is not none
+           and as_timestamp(trigger.to_state.state, 0) > 0 }}
+      {% elif id in ['power', 'watchdog'] %}
+        {% set raw = states(session_helper) %}
+        {% set stored = raw[3:] | from_json({}) if raw.startswith('v1:') else {} %}
+        {{ (is_state(relay, 'on') and states(runtime_helper) | float(0) > 0)
+           or (stored is mapping and stored.get('phase')) }}
+      {% else %}
+        {{ true }}
+      {% endif %}
+
+actions:
+  - variables:
+      event: "{{ trigger.id | default('inspect') if trigger is defined else 'inspect' }}"
+      peak_days: "{{ peak_day_values | map('int') | list }}"
+      now_ms: "{{ (as_timestamp(now()) * 1000) | int }}"
+      pressed_ms: "{{ (as_timestamp(trigger.to_state.state, 0) * 1000) | int if event == 'start' else 0 }}"
+      # A press of the plug's own button reaches Home Assistant with no user or
+      # automation in its context. Commands from Home Assistant always have one.
+      plug_pressed: >-
+        {{ event == 'relay' and trigger.from_state is not none and trigger.to_state is not none
+           and trigger.from_state.state == 'off' and trigger.to_state.state == 'on'
+           and trigger.to_state.context.user_id is none and trigger.to_state.context.parent_id is none }}
+      requested_mode: >-
+        {% if event == 'start' or plug_pressed %}
+          {% set limit_80 = states(limit_80_toggle) %}
+          {% set off_peak_only = states(off_peak_toggle) %}
+          {% if limit_80 in ['on', 'off'] and off_peak_only in ['on', 'off'] %}
+            {{ ('saver' if limit_80 == 'on' else 'full') if off_peak_only == 'on'
+               else ('saver_now' if limit_80 == 'on' else 'override') }}
+          {% endif %}
+        {% endif %}
+      relay_state: "{{ states(relay) }}"
+      relay_changed_ms: >-
+        {{ (as_timestamp(states[relay].last_changed, 0) * 1000) | int
+           if states[relay] is not none else 0 }}
+      reconnected: >-
+        {{ event == 'relay' and trigger.from_state is not none
+           and trigger.from_state.state in ['unknown', 'unavailable'] }}
+      raw: "{{ states(session_helper) }}"
+      peak_start: "{{ states(peak_start_helper) }}"
+      peak_end: "{{ states(peak_end_helper) }}"
+      schedule_ok: >-
+        {{ peak_start is match('^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$')
+           and peak_end is match('^([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$')
+           and peak_start != peak_end }}
+      peak_today: "{{ now().isoweekday() in peak_days }}"
+      peak_yesterday: "{{ (((now().isoweekday() + 5) % 7) + 1) in peak_days }}"
+      in_peak: >-
+        {% set clock = now().strftime('%H:%M:%S') %}
+        {{ schedule_ok and (peak_today and peak_start <= clock < peak_end if peak_start < peak_end
+           else (peak_today and clock >= peak_start) or (peak_yesterday and clock < peak_end)) }}
+      eligible_day: "{{ peak_today if peak_start < peak_end else peak_yesterday }}"
+      cutoff_80_watts: "{{ states(cutoff_helper) | float(0) }}"
+      cutoff_condition: "{{ states(cutoff_condition_helper) if cutoff_condition_helper else 'At or above' }}"
+      cutoff_seconds: >-
+        {{ (states(cutoff_duration_helper) | float(0) * 60) | int if cutoff_duration_helper
+           else cutoff_80_seconds }}
+      cutoff_changed_ms: >-
+        {% set changed = namespace(ms=0) %}
+        {% for helper in [cutoff_helper, cutoff_condition_helper, cutoff_duration_helper] | select %}
+          {% set item = states[helper] %}
+          {% if item is defined and item is not none %}
+            {% set changed.ms = [changed.ms, (as_timestamp(item.last_changed, 0) * 1000) | int] | max %}
+          {% endif %}
+        {% endfor %}
+        {{ changed.ms }}
+      runtime_seconds: "{{ (states(runtime_helper) | float(0) * 60) | int }}"
+      ready: >-
+        {{ state_attr(session_helper, 'max') | int(0) >= 255
+           and 0 <= startup_grace_seconds
+           and startup_timeout_seconds > startup_grace_seconds + draw_seconds
+           and 0 < completion_watts < draw_watts and draw_seconds >= 0 and completion_seconds > 0
+           and 5 < gap_seconds < power_stale_seconds
+           and runtime_seconds > startup_timeout_seconds and switch_timeout_seconds > 0 }}
+      start_block: >-
+        {{ 'Set a maximum charging runtime in Charger settings' if runtime_seconds <= startup_timeout_seconds
+           else 'Charger timing or session storage configuration is invalid' }}
+      power_units_valid: >-
+        {{ state_attr(power_sensor, 'device_class') == 'power'
+           and state_attr(power_sensor, 'unit_of_measurement') == 'W' }}
+      watts: "{{ states(power_sensor) | float(none) if is_number(states(power_sensor)) else none }}"
+      energy_report_ms: >-
+        {% set meter = states[energy_sensor] if energy_sensor else none %}
+        {{ (as_timestamp(meter.last_changed, 0) * 1000) | int
+           if meter is not none and is_number(meter.state)
+           and meter.attributes.device_class == 'energy'
+           and meter.attributes.unit_of_measurement == 'kWh' else 0 }}
+      energy_kwh: "{{ states(energy_sensor) | float if energy_report_ms else none }}"
+      battery_value: "{{ states(battery_sensor) if battery_sensor else 'unknown' }}"
+      report_ms: >-
+        {% set timestamps = namespace(power=0, battery=0) %}
+        {% for kind, entity_id, source in [('power', power_sensor, power_timestamp),
+                                          ('battery', battery_sensor, battery_timestamp)] %}
+          {% if entity_id and states[entity_id] is not none %}
+            {% set value = states[entity_id][source] if source in ['last_reported', 'last_updated']
+                           else state_attr(entity_id, source) %}
+            {% set stamp = value | float if is_number(value) else as_timestamp(value, 0) %}
+            {% if kind == 'power' %}
+              {% set timestamps.power = (stamp * 1000) | int %}
+            {% else %}
+              {% set timestamps.battery = (stamp * 1000) | int %}
+            {% endif %}
+          {% endif %}
+        {% endfor %}
+        {{ {'power': timestamps.power, 'battery': timestamps.battery} }}
+  - variables:
+      session: "{{ raw[3:] | from_json({}) if raw.startswith('v1:') else {} }}"
+      battery_valid: >-
+        {{ battery_sensor and battery_stale_seconds > 0
+           and ((battery_signal == 'limit' and battery_value in ['on', 'off'])
+           or (battery_signal == 'percentage'
+               and is_number(battery_value) and 0 <= battery_value | float(0) <= 100)) }}
+      battery_at_target: >-
+        {{ battery_value == 'on' if battery_signal == 'limit'
+           else battery_value | float(-1) >= 80 }}
+  - variables:
+      decision: >-
+        {% set old = session if session is mapping else {} %}
+        {% set phase = old.get('phase', 'idle') %}
+        {% set active = phase in ['starting', 'charging'] %}
+        {% set state = namespace(next=old, relay='', notice='', reason='', pause=false, start_mode='') %}
+        {% set battery_fresh = battery_valid and 0 < report_ms.battery <= now_ms
+                               and now_ms - report_ms.battery < battery_stale_seconds * 1000 %}
+        {% set power_valid = power_units_valid and watts is number and watts >= 0 and 0 < report_ms.power <= now_ms %}
+        {% set start = event == 'start' %}
+        {% set start_now = requested_mode in ['override', 'saver_now'] %}
+        {% set saver_request = requested_mode in ['saver', 'saver_now'] %}
+        {% set saver_session = old.get('mode') in ['saver', 'saver_now'] %}
+        {% set cutoff_configured = cutoff_80_watts | float(0) > 0
+                                   and cutoff_condition in ['At or above', 'Below'] and cutoff_seconds > 0 %}
+        {% set use_wattage = saver_session and not battery_sensor and cutoff_configured %}
+        {% set saver_configured = battery_sensor or cutoff_configured %}
+        {% if start and (active or phase == 'stopping' or (phase in ['paused', 'scheduled'] and not start_now)
+                         or pressed_ms <= old.get('ended_at', 0)) %}
+          {# The dashboard already shows the session. Reject before any writes. #}
+        {% elif phase == 'stopping' %}
+          {% set resume_until = old.get('resume_until', 0) %}
+          {% if resume_until and (event in ['stop', 'core_start', 'off_peak_disabled'] or now_ms >= resume_until
+                 or not ready or not schedule_ok or not saver_configured
+                 or relay_state not in ['on', 'off'] or (relay_state != 'off' and now_ms >= old.confirm_by)
+                 or (relay_state == 'off' and relay_changed_ms >= old.confirm_by)) %}
+            {% set status = 'Manual stop' if event == 'stop' else 'Peak pause cancelled' %}
+            {% set state.next = dict(old, resume_until=0, status=status) %}
+            {% set resume_until = 0 %}
+          {% endif %}
+          {% if relay_state == 'off' %}
+            {% set state.next = {'phase':'paused', 'stop_by':resume_until} if resume_until
+                               else {'ended_at':old.ended_at, 'status':state.next.status} %}
+          {% elif event in ['core_start', 'stop'] or (relay_state == 'on'
+                   and (reconnected or now_ms >= old.get('retry_by', old.confirm_by))) %}
+            {% set state.relay = 'off' %}
+            {% set state.next = dict(state.next, retry_by=now_ms + stop_retry_seconds * 1000) %}
+          {% endif %}
+          {% if relay_state != 'off' and now_ms >= old.confirm_by and not old.alerted %}
+            {% set state.next = dict(state.next, alerted=true) %}
+            {% set state.notice = 'check_relay' %}
+          {% endif %}
+        {% elif phase == 'paused' and not start_now %}
+          {% if event == 'core_start' %}
+            {% set state.reason = 'Home Assistant restarted' %}
+          {% elif event == 'stop' or plug_pressed %}
+            {% set state.reason = 'Manual stop' %}
+          {% elif event == 'off_peak_disabled' %}
+            {% set state.reason = 'Peak pause cancelled' %}
+          {% elif now_ms >= old.stop_by %}
+            {% set state.reason = 'Session deadline reached' %}
+          {% elif not ready or not schedule_ok or not power_units_valid or not saver_configured %}
+            {% set state.reason = 'Peak pause cancelled: charging settings unavailable' %}
+          {% elif relay_state != 'off' %}
+            {% set state.reason = 'Peak pause cancelled: relay off is unconfirmed' %}
+          {% elif battery_fresh and battery_at_target %}
+            {% set state.reason = 'Battery-saver target reached' %}
+          {% elif not in_peak and event in ['reminder', 'watchdog', 'schedule_changed'] %}
+            {% if battery_sensor and not battery_fresh %}
+              {% set state.reason = 'Battery telemetry stale' %}
+            {% else %}
+              {% set state.start_mode = 'saver' %}
+            {% endif %}
+          {% endif %}
+        {% elif phase == 'scheduled' %}
+          {% if event == 'core_start' %}
+            {% set state.reason = 'Home Assistant restarted' %}
+          {% elif event in ['stop', 'off_peak_disabled'] or plug_pressed %}
+            {% set state.reason = 'Scheduled start cancelled' %}
+          {% elif not ready or not schedule_ok or not power_units_valid or (saver_session and not saver_configured) %}
+            {% set state.reason = 'Scheduled start cancelled: charging settings unavailable' %}
+          {% elif relay_state != 'off' %}
+            {# After a press at the plug during peak, wait for the relay to confirm off. #}
+            {% if now_ms >= old.get('confirm_by', 0) %}
+              {% set state.reason = 'Scheduled start cancelled: relay off is unconfirmed' %}
+            {% endif %}
+          {% elif not in_peak and event in ['reminder', 'watchdog', 'schedule_changed'] %}
+            {% if saver_session and battery_sensor and not battery_fresh %}
+              {% set state.reason = 'Battery telemetry stale' %}
+            {% elif saver_session and battery_fresh and battery_at_target %}
+              {% set state.reason = '80% target already reached' %}
+            {% else %}
+              {% set state.start_mode = old.mode %}
+              {% set state.notice = 'scheduled_start' %}
+            {% endif %}
+          {% endif %}
+        {% elif active %}
+          {% if event == 'core_start' %}
+            {% set state.reason = 'Home Assistant restarted' %}
+          {% elif event == 'stop' %}
+            {% set state.reason = 'Manual stop' %}
+          {% elif not ready %}
+            {% set state.reason = 'Charging configuration unavailable' %}
+          {% elif now_ms >= old.stop_by %}
+            {% set state.reason = 'Session deadline reached' %}
+          {% elif old.mode in ['full', 'saver'] and not schedule_ok %}
+            {% set state.reason = 'Peak schedule unavailable or invalid' %}
+          {% elif relay_state not in ['on', 'off'] %}
+            {% set state.reason = 'Relay status unavailable' %}
+          {% elif phase == 'charging' and relay_state == 'off' %}
+            {% set state.reason = 'Plug switched off' %}
+          {% elif saver_session and not battery_sensor and not cutoff_configured %}
+            {% set state.reason = '80% cutoff configuration unavailable' %}
+          {% elif saver_session and battery_sensor and now_ms - old.battery_at >= battery_stale_seconds * 1000 %}
+            {% set state.reason = 'Battery telemetry stale' %}
+          {% elif saver_session and battery_fresh and report_ms.battery > old.battery_at and battery_at_target %}
+            {% set state.reason = 'Battery-saver target reached' %}
+          {% elif old.mode in ['full', 'saver'] and in_peak %}
+            {% set state.pause = old.mode == 'saver' %}
+            {% if state.pause and relay_state == 'off' %}
+              {% set state.next = {'phase':'paused', 'stop_by':old.stop_by} %}
+            {% else %}
+              {% set state.reason = 'Pausing for peak pricing' if state.pause else 'Peak pricing started' %}
+            {% endif %}
+          {% elif phase == 'starting' %}
+            {% if relay_state == 'on' and old.start_at <= relay_changed_ms < old.confirm_by %}
+              {% set state.next = {'phase':'charging', 'mode':old.mode, 'start_at':old.start_at,
+                  'on_at':relay_changed_ms, 'startup_by':relay_changed_ms + (startup_timeout_seconds * 1000) | int,
+                  'stop_by':old.stop_by, 'power_at':relay_changed_ms,
+                  'battery_at':report_ms.battery if saver_session and battery_fresh else old.battery_at,
+                  'dwell_at':0, 'draw_seen':false, 'power_good':false} %}
+            {% elif now_ms >= old.confirm_by %}
+              {% set state.reason = 'Relay-on confirmation timed out' %}
+            {% elif saver_session and battery_fresh and report_ms.battery > old.battery_at %}
+              {% set state.next = dict(old, battery_at=report_ms.battery) %}
+            {% endif %}
+          {% else %}
+            {% set gap_ms = now_ms - old.power_at %}
+            {% if gap_ms >= power_stale_seconds * 1000 %}
+              {% set state.reason = 'Power telemetry stale' %}
+            {% else %}
+              {% set new_power = power_valid and report_ms.power > old.power_at %}
+              {# Some meters, such as Matter plugs, stop reporting steady watts. Energy advances independently under load. #}
+              {% set new_energy = old.draw_seen and power_valid and watts >= completion_watts
+                                  and old.power_at < energy_report_ms | default(0) <= now_ms %}
+              {% set sample_ms = [report_ms.power if new_power else 0, energy_report_ms if new_energy else 0] | max %}
+              {% set good = (old.power_good or new_power) and power_valid %}
+              {% set dwell = 0 if event == 'reload' or not good or gap_ms >= gap_seconds * 1000
+                             else old.dwell_at %}
+              {% if dwell < 0 and (event == 'cutoff_changed' or cutoff_changed_ms > -dwell) %}
+                {% set dwell = 0 %}
+              {% endif %}
+              {% set draw_seen = old.draw_seen %}
+              {% if sample_ms %}
+                {% if new_power and not draw_seen and old.on_at + startup_grace_seconds * 1000 <= report_ms.power < old.startup_by %}
+                  {% set dwell = (dwell or report_ms.power) if watts > draw_watts else 0 %}
+                  {% if dwell and report_ms.power - dwell >= draw_seconds * 1000 %}
+                    {% set draw_seen = true %}
+                    {% set dwell = 0 %}
+                  {% endif %}
+                {% endif %}
+                {% if draw_seen %}
+                  {# A negative timestamp tracks the 80% cutoff, independently of low-power completion. #}
+                  {% set past_cutoff = watts < cutoff_80_watts | float if cutoff_condition == 'Below'
+                                       else watts >= cutoff_80_watts | float %}
+                  {% if use_wattage and past_cutoff and watts >= completion_watts
+                        and sample_ms >= cutoff_changed_ms %}
+                    {% set dwell = dwell if dwell < 0 else -sample_ms %}
+                    {% if sample_ms + dwell >= cutoff_seconds * 1000 %}
+                      {% set state.reason = '80% mode power cutoff reached' %}
+                    {% endif %}
+                  {% elif watts < completion_watts %}
+                    {% set dwell = dwell if dwell > 0 else report_ms.power %}
+                    {% if report_ms.power - dwell >= completion_seconds * 1000 %}
+                      {% set state.reason = 'Charge complete (power estimate)' %}
+                    {% endif %}
+                  {% else %}
+                    {% set dwell = 0 %}
+                  {% endif %}
+                {% endif %}
+              {% endif %}
+              {% if not draw_seen and now_ms >= old.startup_by %}
+                {% set state.reason = 'No charging detected' if good and (new_power or gap_ms < gap_seconds * 1000)
+                                       else 'Power telemetry invalid at startup deadline' %}
+              {% endif %}
+              {% set state.next = dict(old, power_at=sample_ms or old.power_at,
+                  battery_at=report_ms.battery if saver_session and battery_fresh
+                            and report_ms.battery > old.battery_at else old.battery_at,
+                  dwell_at=dwell, draw_seen=draw_seen, power_good=good) %}
+            {% endif %}
+          {% endif %}
+        {% elif event == 'stop' and relay_state != 'off' %}
+          {% set state.reason = 'Manual stop' %}
+        {% elif ready and relay_state != 'off' and (event == 'core_start' or relay_state == 'on') and not plug_pressed %}
+          {% set state.reason = 'Unexpected relay state without an active session' %}
+        {% elif start or (plug_pressed and relay_state == 'on') %}
+          {# A press at the plug works like Start charging, but its relay is already on.
+             A blocked start turns it back off, and a scheduled start turns it off until off-peak. #}
+          {% set blocked = '' %}
+          {% if not requested_mode %}
+            {% set blocked = 'Start blocked: charging preferences unavailable' %}
+          {% elif not ready %}
+            {% set blocked = start_block %}
+          {% elif not power_units_valid %}
+            {% set blocked = 'Start blocked: power sensor units unverified' %}
+          {% elif start and relay_state != 'off' %}
+            {% set blocked = 'Start blocked: relay off is unconfirmed' %}
+          {% elif not start_now and not schedule_ok %}
+            {% set blocked = 'Start blocked: peak schedule unavailable or invalid' %}
+          {% elif saver_request and ((battery_sensor and not battery_fresh) or (not battery_sensor and not cutoff_configured)) %}
+            {% set blocked = '80% charging unavailable. Check the battery signal or wattage cutoff.' %}
+          {% elif saver_request and battery_fresh and battery_at_target %}
+            {% set blocked = '80% target already reached' %}
+          {% endif %}
+          {% if blocked and start %}
+            {% set state.next = dict(old, status=blocked) %}
+          {% elif blocked %}
+            {% set state.reason = blocked %}
+          {% elif not start_now and in_peak %}
+            {% set state.next = {'phase':'scheduled', 'mode':requested_mode, 'status':'Starts when off-peak pricing begins'} %}
+            {% if not start %}
+              {% set state.next = dict(state.next, confirm_by=now_ms + ([1, switch_timeout_seconds] | max * 1000) | int) %}
+              {% set state.relay = 'off' %}
+            {% endif %}
+          {% else %}
+            {% set state.start_mode = requested_mode %}
+          {% endif %}
+        {% elif event == 'reminder' and ready and schedule_ok and eligible_day and not in_peak and relay_state == 'off' %}
+          {% set state.notice = 'reminder' %}
+        {% elif event == 'runtime_changed' or (event in ['reload', 'core_start', 'inspect']
+                 and (not ready or old.get('status', '') in ['', 'Commissioning required'])) %}
+          {% set state.next = dict(old, status='Ready for a supervised start' if ready else start_block) %}
+        {% endif %}
+        {% if state.start_mode %}
+          {% set state.next = {'phase':'starting', 'mode':state.start_mode,
+              'start_at':relay_changed_ms if plug_pressed else now_ms,
+              'confirm_by':now_ms + (switch_timeout_seconds * 1000) | int,
+              'stop_by':old.stop_by if phase == 'paused' and not start else now_ms + (runtime_seconds * 1000) | int,
+              'battery_at':report_ms.battery if state.start_mode in ['saver', 'saver_now'] else 0} %}
+          {% set state.relay = 'on' %}
+        {% endif %}
+        {% if state.reason %}
+          {% set state.next = {'ended_at':now_ms, 'status':state.reason} %}
+          {% if relay_state != 'off' %}
+            {% set state.next = dict(state.next, phase='stopping', alerted=false,
+                confirm_by=now_ms + ([1, switch_timeout_seconds] | max * 1000) | int,
+                retry_by=now_ms + stop_retry_seconds * 1000) %}
+            {% if state.pause %}
+              {% set state.next = dict(state.next, resume_until=old.stop_by) %}
+            {% endif %}
+            {% set state.relay = 'off' %}
+          {% endif %}
+        {% endif %}
+        {{ {'session':state.next, 'relay':state.relay, 'notice':state.notice} }}
+      encoded: "{{ 'v1:' ~ (decision.session | to_json(sort_keys=true)) }}"
+  - if: "{{ decision.relay == 'off' }}"
+    then:
+      - action: switch.turn_off
+        target:
+          entity_id: "{{ relay }}"
+        continue_on_error: true
+  - if: "{{ decision.session != session and encoded | length <= 255 }}"
+    then:
+      - action: input_text.set_value
+        target:
+          entity_id: "{{ session_helper }}"
+        data:
+          value: "{{ encoded }}"
+  - if: "{{ decision.relay == 'on' and states(session_helper) == encoded and is_state(relay, 'off') }}"
+    then:
+      - action: switch.turn_on
+        target:
+          entity_id: "{{ relay }}"
+        continue_on_error: true
+  - if: >-
+      {{ (event in ['relay', 'reload', 'core_start', 'inspect'] or (event == 'power' and relay_state == 'on')
+          or decision.relay == 'off')
+         and not is_state(dashboard_helper, 'unavailable')
+         and state_attr(dashboard_helper, 'max') | int(0) > 0 }}
+    then:
+      - variables:
+          dashboard_value: >-
+            {% set existing = states(dashboard_helper) %}
+            {% set saved = existing[3:] | from_json({}) if existing.startswith('v1:') else {} %}
+            {% set previous = saved if saved is mapping else {} %}
+            {% set display = dict(previous, peak_days=peak_days, completion_watts=completion_watts,
+                                 cutoff_80_seconds=cutoff_seconds) %}
+            {% if event == 'relay' and trigger.from_state is not none and trigger.to_state is not none %}
+              {% set before = trigger.from_state.state %}
+              {% set after = trigger.to_state.state %}
+              {% set stamp = as_timestamp(trigger.to_state.last_changed, 0) | int %}
+              {% if before == 'off' and after == 'on' and stamp > display.get('last_on', 0) %}
+                {# Keep the last session that lasted at least 15 s and used energy, so the dashboard can
+                   show it instead of a brief relay toggle. The counter is idle while off, so this reading
+                   is the earlier session's final energy and the new session's starting energy. #}
+                {% set on_at = display.get('last_on', 0) %}
+                {% set off_at = display.get('last_off', 0) %}
+                {% set start = display.get('on_kwh') %}
+                {% set wh = ((energy_kwh - start) * 1000) | round(0) if start is number and energy_kwh is number
+                            and energy_kwh >= start else none %}
+                {% if on_at and off_at >= on_at + 15 and (wh is none or wh > 0) %}
+                  {% set display = dict(display, prev=[on_at, off_at, wh, display.get('last_off_watts')]) %}
+                {% endif %}
+                {% set display = dict(display, last_on=stamp, on_watts=none, on_kwh=energy_kwh) %}
+              {% elif after == 'off' and stamp > display.get('last_off', 0)
+                     and (before == 'on' or (before in ['unknown', 'unavailable']
+                          and display.get('last_on', 0) > display.get('last_off', 0))) %}
+                {% set display = dict(display, last_off=stamp, last_off_watts=display.get('on_watts'), on_watts=none) %}
+              {% endif %}
+            {% endif %}
+            {% if relay_state == 'on' and session.get('phase') != 'stopping' and power_units_valid
+                   and watts is number and watts >= 0 and relay_changed_ms <= report_ms.power <= now_ms %}
+              {% set display = dict(display, on_watts=watts | round(2)) %}
+            {% endif %}
+            {{ 'v1:' ~ (display | to_json(sort_keys=true)) }}
+      - if: "{{ dashboard_value != states(dashboard_helper) and dashboard_value | length <= state_attr(dashboard_helper, 'max') | int(0) }}"
+        then:
+          - action: input_text.set_value
+            target:
+              entity_id: "{{ dashboard_helper }}"
+            data:
+              value: "{{ dashboard_value }}"
+  # Notifications run last, so a slow or failing user action cannot hold up
+  # the relay, session, or dashboard updates above.
+  - if: "{{ decision.notice in ['check_relay', 'scheduled_start', 'reminder'] }}"
+    then:
+      - variables:
+          notification_kind: "{{ decision.notice }}"
+          notification_title: >-
+            {{ this.attributes.get('friendly_name', 'E-bike charger') if this else 'E-bike charger' }}:
+            {{ {'check_relay': 'Shutoff unconfirmed', 'scheduled_start': 'Scheduled charging started',
+                'reminder': 'Off-peak pricing started'}[decision.notice] }}
+          notification_message: >-
+            {% if decision.notice == 'check_relay' %}{{ decision.session.status }}. Check the plug in person.
+            Charging starts are blocked until Home Assistant confirms the relay is off.
+            {%- elif decision.notice == 'scheduled_start' %}Off-peak pricing has started, so the scheduled
+            charging session is starting. Stay home and awake to supervise it.
+            {%- else %}Off-peak pricing has started. Start charging only if you can remain home and awake
+            to supervise.{% endif %}
+          # One ID per automation, so two chargers keep separate notifications. A scheduled start
+          # replaces that automation's off-peak reminder.
+          notification_id: >-
+            {{ (this.entity_id if this else 'automation.ebike_charger') | replace('.', '_')
+               ~ ('_check_relay' if decision.notice == 'check_relay' else '_off_peak') }}
+      - action: persistent_notification.create
+        data:
+          notification_id: "{{ notification_id }}"
+          title: "{{ notification_title }}"
+          message: "{{ notification_message }}"
+      - choose:
+          - conditions: "{{ notification_kind in notify_events }}"
+            sequence: !input notify_actions

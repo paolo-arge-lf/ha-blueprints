@@ -1,0 +1,325 @@
+# Supervised off-peak e-bike charger
+
+<!--
+Blueprints Exchange post checklist:
+1. Published at https://github.com/paolo-arge-lf/ha-blueprints/tree/main/ebike-charger.
+   The blueprint's source_url and the badge below point to its ebike-charger.yaml.
+2. Test the badge on a Home Assistant instance before posting.
+3. Post title: "Supervised off-peak e-bike charger (smart plug, 80% limit,
+   peak pause)". Tags: automation, energy, switch.
+4. Upload the images in images/ into the post where they are referenced.
+   The forum does not load relative paths.
+5. In the post, replace the link under "YAML" with a yaml code block holding
+   the full contents of ebike-charger.yaml, and link dashboard.yaml and
+   helpers.yaml with their GitHub URLs.
+6. When you update the blueprint, keep input names and selectors, give new
+   inputs a default, and add a line under "Changelog".
+-->
+
+[![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fpaolo-arge-lf%2Fha-blueprints%2Fblob%2Fmain%2Febike-charger%2Febike-charger.yaml)
+
+Charge an e-bike through a smart plug with power monitoring. The blueprint
+shifts charging to off-peak hours, can stop at an estimated 80%, and
+switches the plug off when the session ends. It retries shutoff until the
+plug reports off, and notifies you if the plug does not confirm in time.
+
+An optional companion dashboard fits on one phone screen. It shows the
+charger status with live power, one Start/Stop button, the two charge
+toggles, today's tariff as a colored 24-hour bar, the last session, and
+6 hours of power. A Settings page holds the peak schedule and limits.
+
+![The companion dashboard on a phone: charging, scheduled for off-peak, and the Settings page](images/overview.png)
+
+> **Safety.** This is a convenience automation, not a safety device. Use
+> the bike maker's charger and follow its instructions. Start a session
+> only while someone is home and awake to supervise it, and stop it before
+> leaving or going to sleep. Check that the plug really turns off before
+> leaving the charger unattended. Home Assistant cannot switch off a plug
+> that is offline.
+
+## Tested hardware
+
+The blueprint works with any switch plus a power sensor in watts. It was
+developed and tested with this pair:
+
+| | Charger | Smart plug |
+| --- | --- | --- |
+| Product | [Lectric Battery Charger, 1 Pin](https://lectricebikes.com/products/charger) | [IKEA GRILLPLATS plug, smart](https://www.ikea.com/us/en/p/grillplats-plug-smart-70624740/) (706.247.40, type E2491-NA) |
+| Input | 100–240 V AC, 50/60 Hz, 2.0 A | 120 V AC, 50/60 Hz |
+| Output or rating | 54.6 V DC, 2.0 A, DC 2.1 connector | 1800 W / 15 A resistive, 300 W motor load |
+| Notes | For Lectric bikes on its compatibility list (XP, XP Lite, and others). Its light turns green when charging is complete. | Matter over Thread, so it needs a Thread border router. Reports power, energy, voltage, and current. For indoor use from 0 to 40 °C (32 to 104 °F). |
+| In Home Assistant | | A Matter device with a `switch`, a power `sensor` in W, and an energy `sensor` in kWh. The plug's **ON/OFF** button works as Start and Stop. |
+
+The charger draws up to about 117 W from the wall, well inside the plug's
+rating. Measured on this pair during supervised sessions:
+
+| Stage | Power at the wall |
+| --- | --- |
+| Start | About 107–110 W within seconds of the relay switching on |
+| Bulk charge | Rises slowly to 112–114 W over a few hours as the battery voltage climbs |
+| Taper | Falls to about 45 W in the last hour, then drops to near 0 W when the charger finishes |
+| Standby or idle | 0–1 W |
+
+Things this pair taught the blueprint:
+
+- **Quiet meter.** The GRILLPLATS can stop sending power reports while
+  the wattage holds steady. One session sat at exactly 108.1 W for 40
+  minutes. Its energy counter keeps advancing about every 60 seconds under
+  load, so select the **Energy sensor**. The default 90-second reading gap
+  and 120-second stale cutoff suit this cadence.
+- **The 80% rule needs calibration.** The default condition, **At or
+  above**, stops a session once the bulk-charge power climbs past the
+  cutoff. Where 80% falls on that curve depends on the battery's age,
+  temperature, and starting charge. A cutoff below the starting draw,
+  such as 110 W here, stops a session within minutes. Measure a session
+  and compare the cutoff with the bike's battery display before relying on
+  it.
+- **Power-on behavior.** Set the plug's **Power-on behavior** entity to
+  **Off**, so the charger stays off when power returns after an outage.
+
+## Features
+
+- **Two charge targets.** A full charge ends when power drops below the
+  completion level. The 80% target uses a battery percentage sensor if you
+  have one. Otherwise it stops after the power stays at or above a cutoff
+  wattage, or below it, for a set time.
+- **Off-peak only, or any time.** With **Off-peak only** on, pressing
+  Start during the peak window schedules the session to begin when
+  off-peak pricing starts, with a notification when it does. A
+  full-charge session stops when peak begins. An 80% session pauses for
+  peak and resumes afterwards within its original deadline.
+- **Works from the plug.** The plug's own button acts like the dashboard
+  button: a press starts or schedules a session with the current toggles,
+  and a press during a session stops it. A start that is blocked switches
+  the plug back off.
+- **Fail-safe stops.** The session ends at its deadline, when power
+  readings go stale, when no charging is detected after start, on a manual
+  plug shutoff, or after a Home Assistant restart.
+- **Confirmed shutoff.** The automation retries shutoff until the plug
+  reports `off`, notifies you if it does not, and blocks new starts until
+  it does.
+- **Off-peak reminder.** A notification when off-peak pricing starts and no
+  session is active.
+- **Phone notifications.** Optional actions send the same alerts to your
+  phone, and you pick which ones. Each automation keeps its own
+  notifications, so two chargers do not overwrite each other's alerts.
+- **Last session.** The dashboard shows the last ON and OFF times, the
+  session duration, the power at shutoff, and the energy used. It skips
+  brief relay toggles.
+
+## Requirements
+
+- Home Assistant 2024.10 or later.
+- A smart plug with a switch and a power sensor in W. A cumulative energy
+  sensor in kWh is optional, but needed for plugs that go quiet at a
+  steady wattage, as many Matter and Zigbee plugs do.
+- The helpers below. The blueprint keeps its session state in them, so a
+  session survives an automation reload, and the dashboard reads and sets
+  them.
+
+### Helpers
+
+The blueprint needs 12 helpers. Create them one of two ways:
+
+- **In the UI.** Create each one under **Settings → Devices & services →
+  Helpers → Create helper**, using the table below. The names give the
+  entity IDs the dashboard expects.
+- **In one paste.** If you edit YAML, save [helpers.yaml](helpers.yaml) as
+  `/config/packages/ebike_charger.yaml`, enable
+  [packages](https://www.home-assistant.io/docs/configuration/packages/)
+  in `configuration.yaml` if you have not already, and restart. It creates
+  the same helpers with the same entity IDs. You can change their values in
+  the UI but not their settings.
+
+| Name | Type and options | Initial value |
+| --- | --- | --- |
+| Ebike Charger Start | Button | |
+| Ebike Charger Stop | Button | |
+| Ebike Charger Limit 80 | Toggle | On |
+| Ebike Charger Off Peak Only | Toggle | On |
+| Ebike Charger Peak Start | Date and/or time: **Time** | 4:00 PM |
+| Ebike Charger Peak End | Date and/or time: **Time** | 9:00 PM |
+| Ebike Charger Cutoff Watts | Number: 0–2000, step 5, unit `W`, **Input field** | 0 until you measure a session (0 disables the 80% wattage rule) |
+| Ebike Charger Cutoff Condition (optional) | Dropdown with the options `At or above` and `Below` | At or above |
+| Ebike Charger Cutoff Duration (optional) | Number: 1–60, step 1, unit `min`, **Input field** | 2 |
+| Ebike Charger Max Runtime Minutes | Number: 15–1440, step 15, unit `min`, **Input field** | 720 (12 hours) |
+| Ebike Charger Session | Text: maximum length **255** | |
+| Ebike Charger Display | Text: maximum length **255** | |
+
+Either way, a new toggle starts off, a new time starts at 00:00, and a new
+number starts at its minimum. Set the initial values afterwards from each
+helper's dialog, or from the dashboard and its Settings page.
+
+## Install
+
+1. Create the helpers above, in the UI or with `helpers.yaml`.
+2. Select the **Import blueprint** badge at the top, or go to **Settings →
+   Automations & scenes → Blueprints → Import blueprint** and paste the
+   blueprint URL.
+3. Select **Supervised off-peak e-bike charger → Create automation**, and
+   pick the plug, its sensors, and the helpers. Leave **Power detection and
+   timing** and **Battery sensor** at their defaults for now. Save it as
+   **E-bike charger**.
+
+   ![The blueprint's Charger plug and Dashboard controls inputs](images/blueprint-inputs.png)
+
+4. Optionally, add actions under **Phone notifications**. See **Phone
+   notifications** below.
+5. Optionally, add the dashboard. See **Dashboard** below.
+6. Run a supervised test. Turn **Stop at 80%** and **Off-peak only** off and
+   press **Start charging**. Watch the power through startup, steady
+   charging, taper, and idle, and check that the plug switches off when
+   the session ends. If you use the 80% wattage rule, set its cutoff from
+   that test.
+
+Only one automation may use a given pair of text helpers.
+
+## Phone notifications
+
+The automation always creates a Home Assistant notification for three
+events: **Shutoff unconfirmed** (the plug did not report `off`),
+**Scheduled charging started**, and the **Off-peak reminder**. Each title
+starts with the automation's name. To also get them on your phone, add an
+action under **Phone notifications → Notification actions**. For the
+Home Assistant Companion app:
+
+```yaml
+- action: notify.mobile_app_your_phone
+  data:
+    title: "{{ notification_title }}"
+    message: "{{ notification_message }}"
+```
+
+**Run them for** picks which of the three events also run your actions.
+Clear **Off-peak reminder** if a daily reminder is too much. The variable
+`notification_kind` holds `check_relay`, `scheduled_start`, or `reminder`,
+for actions that treat them differently. For example, an iPhone can make
+the shutoff alert break through Focus:
+
+```yaml
+- action: notify.mobile_app_your_phone
+  data:
+    title: "{{ notification_title }}"
+    message: "{{ notification_message }}"
+    data:
+      push:
+        interruption-level: "{{ 'time-sensitive' if notification_kind == 'check_relay' else 'active' }}"
+```
+
+Keep the actions quick, without waits or delays. They run at the end of the
+charger's control loop, after the relay and session updates, so a slow
+action delays the next check.
+
+## Dashboard
+
+[dashboard.yaml](dashboard.yaml) is a two-column Sections dashboard that
+becomes one column on a phone.
+
+![The dashboard on a desktop browser, with a start scheduled for off-peak](images/dashboard-desktop.png)
+
+1. Go to **Settings → Dashboards → Add dashboard → New dashboard from
+   scratch**. Name it **E-bike Charger** so its URL is `/e-bike-charger`.
+2. Open it, select the pencil, then **⋮ → Raw configuration editor**.
+   Replace the contents with `dashboard.yaml` and save.
+3. Point it at your plug. Either rename your plug's entities to the IDs
+   the dashboard uses, under **Settings → Entities**, or replace these
+   IDs in the YAML:
+
+   | In the YAML | Your plug's |
+   | --- | --- |
+   | `switch.ebike_charger_plug` | switch |
+   | `sensor.ebike_charger_plug_power` | power sensor in W |
+   | `sensor.ebike_charger_plug_energy` | energy sensor in kWh |
+
+4. If you skipped the optional cutoff helpers, delete their two rows under
+   **80% cutoff** on the Settings view. If your dashboard's URL is not
+   `/e-bike-charger`, change the gear's `navigation_path`.
+
+The gear opens **Settings**: the peak schedule with the same tariff bar,
+the 80% cutoff (**Stop when power is**, **Watts**, **For**), and the
+session time limit. The tariff bar draws 48 half-hour blocks, green for
+off-peak and red for peak, with a ▴ for now. A peak time that is not on the
+half hour rounds to the nearest block, and the banner above it gives the
+exact times.
+
+## Using it
+
+Set **Stop at 80%** and **Off-peak only**, then press **Start charging**.
+The automation reads both toggles, checks that the plug is off and the
+settings are valid, and turns the plug on. A power reading above 10 W
+confirms charging. Every power report or energy change keeps the session
+fresh, and the session ends at the first stop condition.
+
+| Toggles | What Start does |
+| --- | --- |
+| Both off | Charges now, to full, even during peak. |
+| **Stop at 80%** on | Charges now and stops at the 80% estimate. |
+| **Off-peak only** on | Charges to full off-peak. During peak, Start schedules the session for peak end. Peak start ends it. |
+| Both on | Charges to 80% off-peak. Peak pauses the session, which resumes after peak within its original deadline. |
+
+The peak times use Home Assistant's local time. An end earlier than the
+start means the window crosses midnight, and it counts as the day it
+starts: a Friday 10 PM–2 AM window ends on Saturday morning. The blueprint's
+**Peak days** input picks the days that have a peak window.
+
+The button changes with the state: **Schedule for off-peak** during peak,
+**Cancel scheduled start** while a start is scheduled, and **Stop charging**
+while a session is active, paused, or waiting for shutoff. Turning
+**Off-peak only** off cancels a scheduled start or a peak-pause resume.
+
+A Home Assistant restart ends any session and switches the plug off. An
+automation reload keeps the session and its deadlines.
+
+## Tuning
+
+The **Power detection and timing** section is collapsed. Its defaults
+suit a charger that draws more than 10 W and a meter that reports at least
+every 60 seconds.
+
+| Input | Default | Change it when |
+| --- | --- | --- |
+| Charging detected above | 10 W | Your charger's standby draw is above 10 W. |
+| Startup grace period | 0 s | The charger reads high or noisy for a few seconds after power-on. |
+| Startup timeout | 30 s | The charger takes longer to start drawing. It must exceed grace plus confirmation time. |
+| Charge complete below / after | 3 W / 120 s | Your charger's standby draw is above 3 W. |
+| Reading gap reset | 90 s | Your meter reports less often than every 60 s. Keep it above the reporting interval. |
+| Stale reading cutoff | 120 s | As above. Keep it above the reading gap. |
+| Relay confirmation timeout | 15 s | The plug is slow to report a switch change. |
+
+To calibrate the 80% wattage rule, run a supervised full charge and note
+the power when the bike's display reaches 80%. Use **At or above** for a
+charger whose power rises as the battery fills, as the Lectric's does.
+Use **Below** only for a charger whose power falls as the battery fills,
+and check its startup draw first.
+
+If the bike or its battery reports its charge in Home Assistant, set it
+under **Battery sensor**. It replaces the wattage rule for 80% sessions.
+
+## Troubleshooting
+
+- **Start does nothing.** Read the status line on the dashboard, or the
+  `status` in the **Ebike Charger Session** helper. Common reasons: the
+  maximum runtime is not set, the text helpers' maximum length is not 255,
+  the plug is not reporting `off`, the power sensor is not in W, or the
+  80% rule has no cutoff and no battery sensor.
+- **A session stops with "Power telemetry stale".** The meter went quiet
+  for longer than the stale cutoff. Select the energy sensor, or raise the
+  reading gap and stale cutoff above the meter's reporting interval.
+- **An 80% session stops right after it starts.** The cutoff is below the
+  charger's starting draw. Raise it, or set it to 0 W to turn the rule off.
+- **"Shutoff unconfirmed" notification.** The plug did not report `off`.
+  Check it in person. Starts stay blocked until it reports `off`.
+- **No notification on the phone.** Check that the event is selected under
+  **Run them for**, then open the automation's latest trace with a
+  notification and look for an error in your action.
+- **The automation's traces show many runs every 5 seconds.** That is the
+  watchdog that enforces the deadlines and stale cutoffs. Runs while no
+  session is active stop at the condition and change nothing.
+
+## Changelog
+
+- **1.0** First public release.
+
+## YAML
+
+The full blueprint is [ebike-charger.yaml](ebike-charger.yaml).

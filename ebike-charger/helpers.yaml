@@ -1,0 +1,86 @@
+# Helpers for the "Supervised off-peak e-bike charger" blueprint and its
+# dashboard, as a Home Assistant package. It creates the same 12 helpers, with
+# the same entity IDs, as the helper table in README.md.
+#
+# 1. In configuration.yaml, enable packages if you have not already:
+#      homeassistant:
+#        packages: !include_dir_named packages
+# 2. Save this file as /config/packages/ebike_charger.yaml.
+# 3. Check the configuration under Developer tools > YAML, then restart.
+# 4. Set the values from the dashboard: both toggles, and under Settings the
+#    peak times, the 80% cutoff, and the session time limit.
+#
+# The helpers have no `initial` values, so they keep your settings across
+# restarts. Until you set them, the peak times are both 00:00 (off-peak starts
+# stay blocked), the cutoff is 0 W (off), and the time limit is 15 minutes.
+# Use this file or helpers created in the UI, not both: duplicates get a _2
+# suffix and the dashboard will not find them.
+
+input_button:
+  ebike_charger_start:
+    name: Ebike Charger Start
+    icon: mdi:play
+  ebike_charger_stop:
+    name: Ebike Charger Stop
+    icon: mdi:stop
+
+input_boolean:
+  ebike_charger_limit_80:
+    name: Ebike Charger Limit 80
+    icon: mdi:battery-80
+  ebike_charger_off_peak_only:
+    name: Ebike Charger Off Peak Only
+    icon: mdi:clock-outline
+
+input_datetime:
+  ebike_charger_peak_start:
+    name: Ebike Charger Peak Start
+    has_date: false
+    has_time: true
+  ebike_charger_peak_end:
+    name: Ebike Charger Peak End
+    has_date: false
+    has_time: true
+
+input_number:
+  ebike_charger_cutoff_watts:
+    name: Ebike Charger Cutoff Watts
+    min: 0
+    max: 2000
+    step: 5
+    unit_of_measurement: W
+    mode: box
+    icon: mdi:flash-alert-outline
+  ebike_charger_cutoff_duration:
+    name: Ebike Charger Cutoff Duration
+    min: 1
+    max: 60
+    step: 1
+    unit_of_measurement: min
+    mode: box
+    icon: mdi:timer-sand
+  ebike_charger_max_runtime_minutes:
+    name: Ebike Charger Max Runtime Minutes
+    min: 15
+    max: 1440
+    step: 15
+    unit_of_measurement: min
+    mode: box
+    icon: mdi:timer-outline
+
+input_select:
+  ebike_charger_cutoff_condition:
+    name: Ebike Charger Cutoff Condition
+    options:
+      - At or above
+      - Below
+    icon: mdi:tune-variant
+
+# The blueprint stores session state as compact JSON and needs all 255 characters.
+input_text:
+  ebike_charger_session:
+    name: Ebike Charger Session
+    max: 255
+  ebike_charger_display:
+    name: Ebike Charger Display
+    max: 255
