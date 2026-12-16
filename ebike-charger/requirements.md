@@ -224,8 +224,10 @@ can remain home and awake for the session.
    For a plug that goes quiet at steady watts, such as the IKEA GRILLPLATS,
    map its cumulative energy sensor as an additional telemetry source. After a fresh wattage reading confirms draw,
    an actual change in cumulative kWh confirms a live meter while the
-   reported wattage remains at least 3 W. The latest reported watts still
-   provide the cutoff value. Verify the reporting behavior under load.
+   reported wattage remains at least 3 W. A counter that stays still after
+   a reading below 3 W confirms a finished charge at the stale cutoff. The
+   latest reported watts still provide the cutoff value. Verify the
+   reporting behavior under load and after the charger finishes.
 2. Verify that `on` and `off` reflect the relay position. Treat `unknown` and
    `unavailable` as unconfirmed and block starts. Confirm that the plug is
    rated for the charger load. Verify relay behavior after a power outage and
@@ -248,7 +250,7 @@ can remain home and awake for the session.
 | Manual stop          | All sessions        | The user cancels or the plug is switched off.                                                                                                                                                                                                      |
 | Fault or timeout | All sessions | Required telemetry reaches its stale cutoff, the relay is `unknown` or `unavailable` during charging, a relay command cannot be confirmed in time, or the absolute session deadline is reached. Battery telemetry is required for 80% sessions configured to use a BMS. |
 | No charging detected | All sessions        | The session reaches the startup timeout with valid power telemetry and has yet to establish sustained charging draw. If power telemetry is invalid at that deadline, report a telemetry fault.                                                     |
-| Charge complete      | All sessions        | After sustained draw has been established, valid fresh measurements stay below **3 W for two continuous minutes**. Validate this power-based estimate with supervised measurements. |
+| Charge complete      | All sessions        | After sustained draw has been established, valid fresh measurements stay below **3 W for two continuous minutes**. A meter that goes quiet after a reading below 3 W completes at the stale cutoff instead, if the cumulative energy counter has not changed for two minutes. Validate this power-based estimate with supervised measurements. |
 | Peak pricing | Both off-peak modes | An active 100% session ends at peak start. An active 80% session pauses once shutoff is confirmed and resumes in off-peak hours if the original deadline and start checks permit. |
 | 80% target | Both 80% modes | The configured BMS confirms the 80% target. Without a BMS, the reported wattage stays past the dashboard's cutoff (at or above by default, or below) for the configured duration with continuing meter updates. |
 
@@ -290,7 +292,12 @@ cached value or receiving an out-of-order report leaves freshness unchanged.
   power falls as the battery fills; check its startup draw first, because a
   slow ramp-up could also qualify.
 - Once the time without valid telemetry reaches the stale cutoff, end the
-  session as a fault even if no new sensor event arrives. During a BMS-based
+  session as a fault even if no new sensor event arrives. The exception is a
+  meter that stops reporting a steady low reading: if sustained draw was
+  established, the last valid reading is below the completion level, at
+  least the completion time has passed since it, and the energy counter
+  has not changed for the completion time, end the session as charge
+  complete. Without an energy sensor, it stays a fault. During a BMS-based
   80% session, reaching the battery signal's own validated stale cutoff ends
   the session with a **Battery telemetry stale** fault and requests shutoff.
   This rule still applies when a wattage reference exists. Any later full-charge
@@ -322,6 +329,9 @@ cached value or receiving an out-of-order report leaves freshness unchanged.
   recheck when it reconnects, and retry shutoff every 15 seconds while it
   reports `on`. Block further starts until the relay reports `off`. Home Assistant cannot
   guarantee shutoff while the controller or plug is offline.
+- Skip the alert if the relay reports `off` by the time it would be sent,
+  such as after a retry that succeeded in the same run. When `off` is
+  confirmed after an alert, dismiss the Home Assistant alert.
 
 ## Notifications
 
@@ -344,6 +354,10 @@ cached value or receiving an out-of-order report leaves freshness unchanged.
   `notification_message`. Notify last in a run, after relay commands,
   session state, and dashboard updates, so a slow or failing action cannot
   delay or skip them.
+- Write each stop to the logbook under the automation, with the reason and,
+  for a charging session, the last power reading and its age. Traces do not
+  last long enough: the 5-second watchdog fills the 25 stored traces in
+  about two minutes.
 
 ## Acceptance tests
 
@@ -376,6 +390,9 @@ dashboard reflects them.
 | Identical power readings with fresh reports       | Identical wattage with advancing measurement timestamps keeps telemetry fresh and counts toward any applicable dwell. A cached or older timestamp leaves the last accepted timestamp unchanged.                                                                                                                                                 |
 | Steady power with advancing energy readings | A fresh 107 W startup reading and ongoing changes to cumulative energy keep the session active below a 112 W cutoff, even if no new wattage arrives. With 112 W and ongoing energy changes, the cutoff can complete its dwell. If both sources go silent under steady draw, shut off at the stale cutoff. |
 | Stale power telemetry with no subsequent report   | At the power stale cutoff, the session faults and requests shutoff. A report at or after the cutoff does not resume it.                                                                                                                                                                                                                         |
+| Quiet meter after the charger finishes | With a 300 s stale cutoff, a 0.7 W reading 301 s old and no energy change for 344 s end the session as **Charge complete (power estimate)** and send **Charging finished**. With the default 120 s cutoff, a 0.7 W reading 120 s old and energy still for 163 s also complete. A last reading of 110 W, no energy sensor, an energy change 60 s ago, a completion time longer than the stale cutoff, no established draw, or an unavailable power sensor each end it as **Power telemetry stale**. |
+| Shutoff confirmed around the alert | A run that retries shutoff and sees the relay report `off` before notifying skips **Shutoff unconfirmed**. If the alert went out and the relay reports `off` later, the Home Assistant alert is dismissed and the session ends normally. |
+| Logbook entry | A stop during charging writes "ended a session: <reason>. Last power reading <W> W, <age> s old." under the automation. A plug turned off while idle writes "switched the plug off: <reason>." A confirmed `off` or a check that changes nothing writes nothing. |
 | Battery signal goes stale during a BMS-based 80% session | With fresh power readings and the target unmet, the battery stale cutoff triggers **Battery telemetry stale** and requests shutoff, even if a wattage cutoff is configured. Charging can start again only after confirmed `off` and a new manual request. |
 | Automation reload during charging                 | The active session keeps its mode and deadlines. Recovery applies overdue stop rules immediately and resets pending dwell if the session continues.                                                                                                                                                                                             |
 | Home Assistant Core restart during charging       | The interrupted session ends. Shutoff is checked, and starting again requires a fresh manual request after `off` is confirmed.                                                                                                                                                                                                                  |
@@ -385,7 +402,7 @@ dashboard reflects them.
 | Helper input defaults | Creating an automation after creating the helpers from the table fills in all twelve helper inputs, and changing **Stop when power is** or **For** on the dashboard changes the wattage rule. Without the two optional helpers, the defaults still apply and the rule uses **At or above** and the built-in duration. With the session or runtime helper missing, **Start charging** leaves the relay off. |
 | Start and Stop sources | A Start press from the dashboard starts a session. A Start press from another automation leaves the relay off and the session unchanged. A Stop press from another automation ends an active, paused, or scheduled session. Reloading the button helpers or restarting does not count as a press. |
 | Relay turned on from Home Assistant | With no session, turning the plug on from the Home Assistant UI switches it back off. A press of the plug's own button starts a session. |
-| Session-end notices | A charge that completes sends **Charging finished**. A restart during a scheduled start, stale power telemetry during charging, and peak start during a full off-peak session each send **Charging stopped** with the reason. Stop, a plug shutoff, and a pause for peak pricing send none. |
+| Session-end notices | A charge that completes sends **Charging finished**, including one detected through a quiet meter. A restart during a scheduled start, stale power telemetry during charging, and peak start during a full off-peak session each send **Charging stopped** with the reason. Stop, a plug shutoff, and a pause for peak pricing send none. |
 | Completed or cancelled session                    | A later sensor update or tariff boundary leaves the plug off.                                                                                                                                                                                                                                                                                   |
 | Dashboard power and relay history | The chart plots recorded watts against time for 6 hours. When an observed OFF follows an ON, show the OFF time, the session duration, and the last eligible wattage saved before shutoff. A 0 W report after the relay turns off leaves the saved OFF wattage unchanged. |
 | Dashboard on a phone | At 360 px wide, the status, Start/Stop button, toggles, warning, tariff bar, last session, and chart fit on one screen without the tariff bar or its legend wrapping, and **noon** is centered under the bar. At 320 px wide, the 48-block bar still fits on one line. The gear opens Settings, whose labels are not cut off, and the back arrow returns to the main view. The gray supervision reminder shows one line while idle and the longer text while a session is scheduled or active. |
