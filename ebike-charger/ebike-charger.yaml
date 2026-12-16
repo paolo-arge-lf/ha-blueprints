@@ -13,6 +13,7 @@ blueprint:
     - With **Off-peak only** on, a Start during peak schedules the session for when off-peak pricing begins, and notifies you when it starts. An 80% session pauses for peak pricing and resumes afterwards within its original deadline.
     - Retries shutoff and notifies you when the plug does not confirm that it is off, and blocks new starts until it does.
     - Tells you when a session stops unexpectedly, such as after a restart or a fault, and reminds you when off-peak pricing starts. Optional actions send these alerts to your phone.
+    - Writes each stop and its reason to the logbook.
 
     **Requirements**
     - A smart plug with a switch and a power sensor in W. A cumulative energy sensor in kWh is optional and keeps readings fresh when the wattage stays steady.
@@ -56,8 +57,9 @@ blueprint:
           name: Energy sensor (optional)
           description: >-
             Plug's cumulative energy in kWh. Changes in this counter count as
-            fresh readings while the wattage stays steady. Leave empty if the
-            plug reports power regularly.
+            fresh readings while the wattage stays steady, and a still counter
+            confirms a finished charge when the meter goes quiet. Leave empty
+            if the plug reports power regularly.
           default: ""
           selector:
             entity:
@@ -275,7 +277,11 @@ blueprint:
             number: { min: 0.1, max: 100, step: 0.1, unit_of_measurement: W, mode: box }
         completion_seconds:
           name: Charge complete after
-          description: How long the power must stay below the completion wattage to end the session.
+          description: >-
+            How long the power must stay below the completion wattage to end
+            the session. A meter that stops reporting after a low reading
+            completes at the stale reading cutoff instead, if the energy
+            counter stayed still for this long.
           default: 120
           selector:
             number: { min: 1, max: 3600, step: 1, unit_of_measurement: s, mode: box }
@@ -301,7 +307,9 @@ blueprint:
           name: Stale reading cutoff
           description: >-
             Ends the session when no fresh reading arrives in this time. Leave
-            room for an occasional late report.
+            room for an occasional late report or a brief dropout. A quiet
+            meter whose last reading was below the completion wattage ends
+            the session as charge complete instead.
           default: 120
           selector:
             number: { min: 7, max: 7200, step: 1, unit_of_measurement: s, mode: box }
@@ -497,6 +505,8 @@ actions:
         {{ event == 'relay' and trigger.from_state is not none
            and trigger.from_state.state in ['unknown', 'unavailable'] }}
       raw: "{{ states(session_helper) }}"
+      # Notification IDs start with the automation's entity ID, so two chargers keep separate notifications.
+      notification_prefix: "{{ (this.entity_id if this else 'automation.ebike_charger') | replace('.', '_') }}"
       peak_start: "{{ states(peak_start_helper) }}"
       peak_end: "{{ states(peak_end_helper) }}"
       schedule_ok: >-
@@ -706,7 +716,13 @@ actions:
           {% else %}
             {% set gap_ms = now_ms - old.power_at %}
             {% if gap_ms >= power_stale_seconds * 1000 %}
-              {% set state.reason = 'Power telemetry stale' %}
+              {# A meter that goes quiet at a reading below the completion level, with an energy counter
+                 that also stays still, means the charger finished. Silence at a higher reading is a fault. #}
+              {% set quiet_complete = old.draw_seen and power_valid and watts < completion_watts
+                                      and gap_ms >= completion_seconds * 1000
+                                      and 0 < energy_report_ms <= now_ms - completion_seconds * 1000 %}
+              {% set state.reason = 'Charge complete (power estimate)' if quiet_complete
+                                    else 'Power telemetry stale' %}
             {% else %}
               {% set new_power = power_valid and report_ms.power > old.power_at %}
               {# Some meters, such as Matter plugs, stop reporting steady watts. Energy advances independently under load. #}
@@ -827,7 +843,7 @@ actions:
                                        'Plug switched off'] %}
           {% set state.notice = 'session_ended' %}
         {% endif %}
-        {{ {'session':state.next, 'relay':state.relay, 'notice':state.notice} }}
+        {{ {'session':state.next, 'relay':state.relay, 'notice':state.notice, 'reason':state.reason} }}
       # The longest state, a battery-sensor charging session, encodes to 252 of the helper's 255
       # characters. A longer state is not saved, and the relay is then never switched on.
       encoded: "{{ 'v1:' ~ (decision.session | to_json(sort_keys=true)) }}"
@@ -898,9 +914,18 @@ actions:
               entity_id: "{{ dashboard_helper }}"
             data:
               value: "{{ dashboard_value }}"
+  # A shutoff that the plug confirms after the alert clears the alert.
+  - if: "{{ session.get('phase') == 'stopping' and session.get('alerted') and relay_state == 'off' }}"
+    then:
+      - action: persistent_notification.dismiss
+        data:
+          notification_id: "{{ notification_prefix ~ '_check_relay' }}"
   # Notifications run last, so a slow or failing user action cannot hold up
-  # the relay, session, or dashboard updates above.
-  - if: "{{ decision.notice in ['check_relay', 'scheduled_start', 'reminder', 'session_ended'] }}"
+  # the relay, session, or dashboard updates above. A shutoff alert is dropped
+  # if the plug reported off while this run retried the shutoff.
+  - if: >-
+      {{ decision.notice in ['scheduled_start', 'reminder', 'session_ended']
+         or (decision.notice == 'check_relay' and not is_state(relay, 'off')) }}
     then:
       - variables:
           notification_kind: "{{ decision.notice }}"
@@ -924,10 +949,9 @@ actions:
             charging session is starting. Stay home and awake to supervise it.
             {%- else %}Off-peak pricing has started. Start charging only if you can remain home and awake
             to supervise.{% endif %}
-          # One ID per automation, so two chargers keep separate notifications. A scheduled start
-          # replaces that automation's off-peak reminder.
+          # A scheduled start replaces that automation's off-peak reminder.
           notification_id: >-
-            {{ (this.entity_id if this else 'automation.ebike_charger') | replace('.', '_')
+            {{ notification_prefix
                ~ {'check_relay': '_check_relay', 'session_ended': '_session'}.get(decision.notice, '_off_peak') }}
       - action: persistent_notification.create
         data:
@@ -937,3 +961,16 @@ actions:
       - choose:
           - conditions: "{{ notification_kind in notify_events }}"
             sequence: !input notify_actions
+  # The watchdog's runs push a trace out of the last 25 within about two
+  # minutes, so each stop also goes to the logbook with the last power reading.
+  - if: "{{ decision.reason != '' }}"
+    then:
+      - action: logbook.log
+        data:
+          name: "{{ this.attributes.get('friendly_name', 'E-bike charger') if this else 'E-bike charger' }}"
+          entity_id: "{{ this.entity_id }}"
+          message: >-
+            {{ 'ended a session' if session.get('phase') else 'switched the plug off' }}: {{ decision.reason.rstrip('.') }}.
+            {%- if session.get('phase') == 'charging' and watts is number and report_ms.power %}
+            Last power reading {{ watts }} W, {{ ((now_ms - report_ms.power) / 1000) | round(0) | int }} s old.
+            {%- endif %}

@@ -56,7 +56,7 @@ rating. Measured on this pair during supervised sessions:
 | --- | --- |
 | Start | About 107–110 W within seconds of the relay switching on |
 | Bulk charge | Rises slowly to 112–114 W over a few hours as the battery voltage climbs |
-| Taper | Falls to about 45 W in the last hour, then drops to near 0 W when the charger finishes |
+| Taper | Falls from about 114 W to about 30 W over the last half hour, then to under 1 W within seconds when the charger finishes |
 | Standby or idle | 0–1 W |
 
 Things this pair taught the blueprint:
@@ -65,7 +65,14 @@ Things this pair taught the blueprint:
   the wattage holds steady. One session sat at exactly 108.1 W for 40
   minutes. Its energy counter keeps advancing about every 60 seconds under
   load, so select the **Energy sensor**. The default 90-second reading gap
-  and 120-second stale cutoff suit this cadence.
+  suits this cadence. The plug also goes quiet at the charger's 0.7 W
+  standby draw once a charge finishes, so the blueprint treats a quiet
+  meter below the completion wattage, with a still energy counter, as a
+  finished charge.
+- **Brief dropouts.** During one full charge, the plug sent no power or
+  energy reports three times, for up to 4 minutes, while its wattage was
+  changing. A 300-second **Stale reading cutoff** carried that session
+  through. The default 120 seconds would have ended it 17 minutes early.
 - **The 80% rule needs calibration.** The default condition, **At or
   above**, stops a session once the bulk-charge power climbs past the
   cutoff. Where 80% falls on that curve depends on the battery's age,
@@ -98,7 +105,7 @@ Things this pair taught the blueprint:
   plug shutoff, or after a Home Assistant restart.
 - **Confirmed shutoff.** The automation retries shutoff until the plug
   reports `off`, notifies you if it does not, and blocks new starts until
-  it does.
+  it does. The Home Assistant alert clears once the plug confirms.
 - **Off-peak reminder.** A notification when off-peak pricing starts and no
   session is active.
 - **Session alerts.** A notification when charging finishes, or when a
@@ -110,13 +117,18 @@ Things this pair taught the blueprint:
 - **Last session.** The dashboard shows the last ON and OFF times, the
   session duration, the power at shutoff, and the energy used. It skips
   brief relay toggles.
+- **Logbook.** Each stop goes to the logbook with its reason and the last
+  power reading, so you can see how a session ended after its trace is
+  gone.
 
 ## Requirements
 
-- Home Assistant 2024.10 or later.
+- Home Assistant 2024.10 or later, with the Logbook integration, which the
+  default configuration includes.
 - A smart plug with a switch and a power sensor in W. A cumulative energy
   sensor in kWh is optional, but needed for plugs that go quiet at a
-  steady wattage, as many Matter and Zigbee plugs do.
+  steady wattage, as many Matter and Zigbee plugs do. On such a plug, it
+  also lets the blueprint tell a finished charge from a lost meter.
 - The helpers below. The blueprint keeps its session state in them, so a
   session survives an automation reload, and the dashboard reads and sets
   them.
@@ -190,7 +202,7 @@ events. Each title starts with the automation's name.
 
 | Event | `notification_kind` | When |
 | --- | --- | --- |
-| **Shutoff unconfirmed** | `check_relay` | The plug did not report `off` after a stop. |
+| **Shutoff unconfirmed** | `check_relay` | The plug did not report `off` after a stop. Skipped if it reports `off` before the alert goes out. The Home Assistant notification clears when it does; a phone notification stays. |
 | **Charging finished** or **Charging stopped** | `session_ended` | A session reached its target, or a session you did not stop ended, such as after a restart, stale readings, or peak pricing. The message gives the reason. |
 | **Scheduled charging started** | `scheduled_start` | A start you scheduled for off-peak began. |
 | **Off-peak pricing started** | `reminder` | Peak ended and no session is running. |
@@ -330,7 +342,7 @@ every 60 seconds.
 | Startup timeout | 30 s | The charger takes longer to start drawing. It must exceed grace plus confirmation time. |
 | Charge complete below / after | 3 W / 120 s | Your charger's standby draw is above 3 W. |
 | Reading gap reset | 90 s | Your meter reports less often than every 60 s. Keep it above the reporting interval. |
-| Stale reading cutoff | 120 s | As above. Keep it above the reading gap. |
+| Stale reading cutoff | 120 s | Your meter drops off briefly; 300 s suits the GRILLPLATS. Keep it above the reading gap. A full charge on a quiet meter is detected at this cutoff. |
 | Relay confirmation timeout | 15 s | The plug is slow to report a switch change. |
 
 To calibrate the 80% wattage rule, run a supervised full charge and note
@@ -352,11 +364,16 @@ under **Battery sensor**. It replaces the wattage rule for 80% sessions.
   80% rule has no cutoff and no battery sensor.
 - **A session stops with "Power telemetry stale".** The meter went quiet
   for longer than the stale cutoff. Select the energy sensor, or raise the
-  reading gap and stale cutoff above the meter's reporting interval.
+  reading gap and stale cutoff above the meter's reporting interval. If the
+  plug drops off its network now and then, raise the stale cutoff to cover
+  the longest gap. If it happens right after the charger finishes, select
+  the energy sensor: without it, a quiet meter cannot be told from a
+  finished charge.
 - **An 80% session stops right after it starts.** The cutoff is below the
   charger's starting draw. Raise it, or set it to 0 W to turn the rule off.
 - **"Shutoff unconfirmed" notification.** The plug did not report `off`.
-  Check it in person. Starts stay blocked until it reports `off`.
+  Check it in person. Starts stay blocked until it reports `off`. If the
+  Home Assistant notification has cleared, the plug confirmed `off` later.
 - **No notification on the phone.** Check that the event is selected under
   **Run them for**, then open the automation's latest trace with a
   notification and look for an error in your action.
@@ -366,13 +383,25 @@ under **Battery sensor**. It replaces the wattage rule for 80% sessions.
   watchdog that enforces the deadlines and stale cutoffs. Runs while no
   session is active stop at the condition and change nothing. Open a trace
   soon after the event you want to inspect: Home Assistant keeps only the
-  last 25.
+  last 25. For an older stop, the automation's logbook entry gives the
+  reason and the last power reading.
 - **"Maximum number of runs exceeded" warnings in the log.** More than 25 runs were queued,
   so Home Assistant dropped some. A slow phone notification action is the
   usual cause. Remove any waits or delays from it.
 
 ## Changelog
 
+- **1.2.1**
+  - A full charge on a plug that stops reporting a steady low reading,
+    such as the GRILLPLATS, now ends with **Charging finished** at the
+    stale cutoff. The last reading must be below the completion wattage,
+    and the energy counter must have stayed still for the completion time.
+    Before, it ended with **Charging stopped: Power telemetry stale**.
+  - A **Shutoff unconfirmed** alert is skipped when the plug reports `off`
+    while the automation is retrying, and the Home Assistant alert clears
+    when the plug confirms `off` later.
+  - Each stop goes to the logbook with its reason and the last power
+    reading.
 - **1.2**
   - The optional cutoff condition and duration inputs also default to the
     helper table's entity IDs, so the dashboard's **Stop when power is** and
