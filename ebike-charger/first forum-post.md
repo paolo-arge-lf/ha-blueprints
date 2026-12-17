@@ -1,4 +1,4 @@
-**Supervised off-peak e-bike charger · Version 1.2.1**
+**Supervised off-peak e-bike charger · Version 1.2.2**
 
 Use a power-monitoring smart plug to charge your e-bike during off-peak hours. Choose a full charge or stop at about 80%. The bike doesn’t need to connect to Home Assistant. The blueprint checks that the plug switched off and alerts you if it can’t confirm shutoff.
 
@@ -23,7 +23,7 @@ Two toggles control what happens when you press **Start**.
 | Off | On | Wait for off-peak hours if necessary. Charge to full or stop when the next peak period begins. |
 | On | On | Wait for off-peak hours if necessary. Charge to the 80% target, pausing during peak hours and resuming afterwards if time remains. |
 
-**A pause keeps the original deadline.** For example, if you start at 3 pm with a four-hour limit and peak pricing runs from 4 to 9 pm, charging pauses at 4 pm. The session expires at 7 pm and stays off at 9 pm.
+**A pause keeps the original deadline.** Suppose you start an 80% session at 3 pm with both toggles on and a four-hour limit. Charging pauses at 4 pm when peak pricing begins. At 7 pm the session expires, and **Charging stopped** reports one hour of charging. The plug stays off at 9 pm.
 
 A person starts each session. You can also use the plug’s physical button if its integration reports a local press as a switch change. Other automations can press **Stop**, so a bedtime routine can cancel a scheduled start or end a charge.
 
@@ -59,9 +59,11 @@ Two details made a difference on this setup.
 
 The blueprint requests shutoff if it detects no charging at startup, loses fresh power readings, reaches the session deadline or finds an interrupted session after a Home Assistant restart. The Logbook records the stop reason and the last power reading when available.
 
-- **Charging finished** or **Charging stopped** tells you why the session ended. Pressing **Stop** yourself skips this alert.
-- **Scheduled charging started** tells you when a scheduled session begins.
+- **Charging finished** and **Charging stopped** give the reason and total charging time. Pressing **Stop** yourself skips this alert.
+- **Scheduled charging started** tells you when a scheduled session begins. If the charger is idle when off-peak pricing starts, you receive no alert.
 - **Shutoff unconfirmed** means the plug hasn’t reported `off` in time. Check it in person. The automation retries shutoff and blocks new starts until the plug confirms `off`.
+
+Charging time adds up the time the plug was on, excluding scheduled waits and pauses. If you charge for 30 minutes before a peak pause and 15 minutes after it, the notification reports **45 minutes**. The dashboard’s **Last session** shows the final **15 minutes**.
 
 To receive alerts on your phone, add the following under **Phone notifications → Notification actions**. Replace `notify.mobile_app_your_phone` with your phone’s action and choose the events under **Run them for**. Keep the actions short and avoid waits or delays.
 

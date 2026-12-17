@@ -1,5 +1,7 @@
 # Supervised off-peak e-bike charger
 
+**Version 1.2.2** · [Changelog](#changelog)
+
 <!--
 Blueprints Exchange post checklist:
 1. Published at https://github.com/paolo-arge-lf/ha-blueprints/tree/main/ebike-charger.
@@ -121,9 +123,9 @@ Things this pair taught the blueprint:
 - **Phone notifications.** Optional actions send the same alerts to your
   phone, and you pick which ones. Each automation keeps its own
   notifications, so two chargers do not overwrite each other's alerts.
-- **Last session.** The dashboard shows the last ON and OFF times, the
-  session duration, the power at shutoff, and the energy used. It skips
-  brief relay toggles.
+- **Last session.** The dashboard shows the most recent plug-on interval,
+  its duration, the power at shutoff, and the energy used. It skips brief
+  relay toggles.
 - **Logbook.** Each stop goes to the logbook with its reason and the last
   power reading, so you can see how a session ended after its trace is
   gone.
@@ -211,14 +213,18 @@ events. Each title starts with the automation's name.
 | --- | --- | --- |
 | **Shutoff unconfirmed** | `check_relay` | The plug did not report `off` after a stop. Skipped if it reports `off` before the alert goes out. The Home Assistant notification clears when it does; a phone notification stays. |
 | **Charging finished** or **Charging stopped** | `session_ended` | A session reached its target or ended unexpectedly, such as after a restart, stale readings, or peak pricing. The message gives the reason and total charging time. |
-| **Scheduled charging started** | `scheduled_start` | A start you scheduled for off-peak began. |
+| **Scheduled charging started** | `scheduled_start` | A scheduled session starts when peak pricing ends. If the charger is idle, the rate change sends no notification. |
 
-Charging time adds up the intervals from when the plug confirms `on` until
-the automation requests a pause or stop. It excludes scheduled waits and
-pauses. For example, 30 minutes before a peak pause and 15 minutes after
-it give 45 minutes of charging time. This measures plug-on time, including
-any time the charger draws little or no power. The dashboard's **Last
-session** still shows the most recent plug-on interval.
+**Charging time** adds up the intervals from when the plug confirms `on`
+until the automation requests a pause or stop, or the plug switches off
+earlier. It includes time at low or zero power and excludes scheduled
+waits and pauses.
+
+For example, if the plug runs for 30 minutes before a peak pause and
+15 minutes after it, the notification reports **45 minutes**. The
+dashboard's **Last session** shows the final **15 minutes**. If the
+session deadline expires during the pause, **Charging stopped** reports
+only the first **30 minutes**.
 
 To also get notifications on your phone, add an action under
 **Phone notifications → Notification actions**. For the
@@ -402,6 +408,13 @@ under **Battery sensor**. It replaces the wattage rule for 80% sessions.
 
 ## Changelog
 
+- **1.2.2**
+  - **Charging finished** and **Charging stopped** now include total
+    charging time across all plug-on intervals. Scheduled waits and
+    peak pauses are excluded.
+  - Removed the **Off-peak pricing started** reminder from Home Assistant
+    and phone notifications. **Scheduled charging started** still alerts
+    you when a scheduled session begins.
 - **1.2.1**
   - A full charge on a plug that stops reporting a steady low reading,
     such as the GRILLPLATS, now ends with **Charging finished** at the
