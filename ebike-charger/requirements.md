@@ -307,10 +307,12 @@ cached value or receiving an out-of-order report leaves freshness unchanged.
 
 ## Shutoff and recovery
 
-- Persist the session mode, accepted start time, relay-on time, absolute
-  startup and stop deadlines, last valid telemetry timestamps, and whether
-  sustained draw was established. Set the stop deadline when accepting the
-  start using the configured maximum runtime at that time. Confirm `on`
+- Persist the accepted start time until the relay confirms `on`. Then keep
+  the relay-on time and the accumulated duration of previous charging
+  intervals. Preserve the mode, absolute startup and stop deadlines, last
+  valid telemetry timestamps, and whether sustained draw was established.
+  Set the stop deadline from the maximum runtime configured when the
+  automation accepts the start. Confirm `on`
   within the switch confirmation timeout. If confirmation fails, end the
   session as a fault and use the shutoff procedure.
 - **Automation reload** keeps an active session and its original deadlines.
@@ -343,8 +345,14 @@ cached value or receiving an out-of-order report leaves freshness unchanged.
 - Send a session-end notice when a starting, charging, paused, or
   scheduled session ends. Title it **Charging finished** for charge
   complete and the 80% target, and **Charging stopped** otherwise, with the
-  reason as the message. Skip it for Stop, a plug shutoff, a cancelled
-  scheduled start or peak pause, and a pause for peak pricing.
+  reason and total charging time in the message. Skip it for Stop, a plug
+  shutoff, a cancelled scheduled start or peak pause, and a pause for peak
+  pricing.
+- Sum the time from each confirmed relay-on to the pause or stop request,
+  ending the interval earlier if the relay has already left `on`. Exclude
+  scheduled waiting, relay-on confirmation delays and paused time. Keep
+  milliseconds across automatic resumes and round down to whole seconds
+  once for the notification. A new session starts at zero.
 - Optionally run user-supplied notification actions after the Home
   Assistant notification, for the events the user selects (all three by
   default). Give the actions `notification_kind`, `notification_title`, and
@@ -368,6 +376,7 @@ dashboard reflects them.
 | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 3:59 p.m., 4:00 p.m., 8:59:59 p.m., and 9:00 p.m. | A new off-peak request starts at 3:59 and 9:00, and is scheduled at 4:00 and 8:59:59. At 4:00 the off-peak modes request relay-off. At 9:00 a scheduled start begins with a fresh deadline, and an 80% session with confirmed shutoff and time left on its original deadline resumes. |
 | Scheduled start | At 8:15 p.m. with both toggles on, **Start charging** leaves the relay off and shows **Scheduled** with a 9:00 p.m. start. Before the press, the button reads **Schedule for off-peak · 9:00 PM**; afterwards it reads **Cancel scheduled start · 9:00 PM**. Repeated Start presses change nothing. At 9:00 the relay turns on in 80% mode with a 720-minute deadline counted from 9:00, and a notification says scheduled charging started. Stop, turning Off-Peak off, or a restart before 9:00 cancels it and leaves the relay off. |
+| Charging time in session alerts | A scheduled wait followed by 30 minutes on, a peak pause, and 15 minutes on gives 45 minutes in **Charging finished** or **Charging stopped**. A deadline during the pause gives 30 minutes. A failed first relay-on gives 0 seconds. An automation reload preserves the total. |
 | Stop, deadline, or restart during a peak pause | Each ends the paused session. When peak pricing ends, the plug stays off and no notification is sent. A paused session is never resumed by a new peak-time request. |
 | Relay shutoff unconfirmed during peak | Retry and alert as for any failed shutoff. Even if the relay later confirms `off`, the interrupted session stays cancelled. |
 | Plug button | With the relay off and no session, a press at the plug off-peak starts a session in the selected mode and the dashboard shows **Stop charging**. During peak with both toggles on, the plug turns back off and the dashboard shows **Scheduled**. With a blocked start, such as a 0 W cutoff and no BMS, the plug turns back off and the status shows the reason. A press while paused or scheduled ends the session, and a press during charging ends it as a plug shutoff. A relay change sent by Home Assistant is not treated as a press. |

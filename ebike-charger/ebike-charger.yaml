@@ -12,7 +12,7 @@ blueprint:
     - Ends the session on charge completion, the session deadline, stale power readings, a manual plug shutoff, or a Home Assistant restart.
     - With **Off-peak only** on, a Start during peak schedules the session for when off-peak pricing begins, and notifies you when it starts. An 80% session pauses for peak pricing and resumes afterwards within its original deadline.
     - Retries shutoff and notifies you when the plug does not confirm that it is off, and blocks new starts until it does.
-    - Tells you when charging finishes or stops unexpectedly, such as after a restart or a fault. Optional actions send these alerts to your phone.
+    - Reports why charging finished or stopped unexpectedly and how long it ran, excluding pauses. Optional actions send these alerts to your phone.
     - Writes each stop and its reason to the logbook.
 
     **Requirements**
@@ -590,6 +590,9 @@ actions:
         {% set old = session if session is mapping else {} %}
         {% set phase = old.get('phase', 'idle') %}
         {% set active = phase in ['starting', 'charging'] %}
+        {% set prior_ms = old.get('prior_ms', 0) %}
+        {% set confirmed_on = phase == 'starting' and relay_state == 'on'
+                              and old.start_at <= relay_changed_ms < old.confirm_by %}
         {% set state = namespace(next=old, relay='', notice='', reason='', pause=false, start_mode='') %}
         {% set battery_fresh = battery_valid and 0 < report_ms.battery <= now_ms
                                and now_ms - report_ms.battery < battery_stale_seconds * 1000 %}
@@ -616,7 +619,7 @@ actions:
             {% set resume_until = 0 %}
           {% endif %}
           {% if relay_state == 'off' %}
-            {% set state.next = {'phase':'paused', 'stop_by':resume_until} if resume_until
+            {% set state.next = {'phase':'paused', 'stop_by':resume_until, 'prior_ms':prior_ms} if resume_until
                                else {'ended_at':old.ended_at, 'status':state.next.status} %}
           {% elif event in ['core_start', 'stop'] or (relay_state == 'on'
                    and (reconnected or now_ms >= old.get('retry_by', old.confirm_by))) %}
@@ -695,13 +698,13 @@ actions:
           {% elif old.mode in ['full', 'saver'] and in_peak %}
             {% set state.pause = old.mode == 'saver' %}
             {% if state.pause and relay_state == 'off' %}
-              {% set state.next = {'phase':'paused', 'stop_by':old.stop_by} %}
+              {% set state.next = {'phase':'paused', 'stop_by':old.stop_by, 'prior_ms':prior_ms} %}
             {% else %}
               {% set state.reason = 'Pausing for peak pricing' if state.pause else 'Peak pricing started' %}
             {% endif %}
           {% elif phase == 'starting' %}
-            {% if relay_state == 'on' and old.start_at <= relay_changed_ms < old.confirm_by %}
-              {% set state.next = {'phase':'charging', 'mode':old.mode, 'start_at':old.start_at,
+            {% if confirmed_on %}
+              {% set state.next = {'phase':'charging', 'mode':old.mode, 'prior_ms':prior_ms,
                   'on_at':relay_changed_ms, 'startup_by':relay_changed_ms + (startup_timeout_seconds * 1000) | int,
                   'stop_by':old.stop_by, 'power_at':relay_changed_ms,
                   'battery_at':report_ms.battery if saver_session and battery_fresh else old.battery_at,
@@ -813,12 +816,22 @@ actions:
           {% set state.next = dict(old, status='Ready for a supervised start' if ready else start_block) %}
         {% endif %}
         {% if state.start_mode %}
+          {% set resuming = phase == 'paused' and not start %}
           {% set state.next = {'phase':'starting', 'mode':state.start_mode,
+              'prior_ms':prior_ms if resuming else 0,
               'start_at':relay_changed_ms if plug_pressed else now_ms,
               'confirm_by':now_ms + (switch_timeout_seconds * 1000) | int,
-              'stop_by':old.stop_by if phase == 'paused' and not start else now_ms + (runtime_seconds * 1000) | int,
+              'stop_by':old.stop_by if resuming else now_ms + (runtime_seconds * 1000) | int,
               'battery_at':report_ms.battery if state.start_mode in ['saver', 'saver_now'] else 0} %}
           {% set state.relay = 'on' %}
+        {% endif %}
+        {# Count each confirmed ON interval once, at the pause or stop decision.
+           A stop can coincide with the first report confirming ON. #}
+        {% set elapsed_ms = prior_ms %}
+        {% if state.reason and (phase == 'charging' or confirmed_on) %}
+          {% set on_ms = old.on_at if phase == 'charging' else relay_changed_ms %}
+          {% set end_ms = now_ms if relay_state == 'on' else [relay_changed_ms, now_ms] | min %}
+          {% set elapsed_ms = prior_ms + [0, end_ms - on_ms] | max %}
         {% endif %}
         {% if state.reason %}
           {% set state.next = {'ended_at':now_ms, 'status':state.reason} %}
@@ -827,7 +840,7 @@ actions:
                 confirm_by=now_ms + ([1, switch_timeout_seconds] | max * 1000) | int,
                 retry_by=now_ms + stop_retry_seconds * 1000) %}
             {% if state.pause %}
-              {% set state.next = dict(state.next, resume_until=old.stop_by) %}
+              {% set state.next = dict(state.next, resume_until=old.stop_by, prior_ms=elapsed_ms) %}
             {% endif %}
             {% set state.relay = 'off' %}
           {% endif %}
@@ -839,9 +852,9 @@ actions:
                                        'Plug switched off'] %}
           {% set state.notice = 'session_ended' %}
         {% endif %}
-        {{ {'session':state.next, 'relay':state.relay, 'notice':state.notice, 'reason':state.reason} }}
-      # The longest state, a battery-sensor charging session, encodes to 252 of the helper's 255
-      # characters. A longer state is not saved, and the relay is then never switched on.
+        {{ {'session':state.next, 'relay':state.relay, 'notice':state.notice, 'reason':state.reason,
+            'elapsed_seconds':elapsed_ms // 1000} }}
+      # Once ON is confirmed, prior_ms replaces start_at to fit the 255-character helper.
       encoded: "{{ 'v1:' ~ (decision.session | to_json(sort_keys=true)) }}"
   - if: "{{ decision.relay == 'off' }}"
     then:
@@ -938,6 +951,10 @@ actions:
             {% if decision.notice == 'check_relay' %}{{ decision.session.status }}. Check the plug in person.
             Charging starts are blocked until Home Assistant confirms the relay is off.
             {%- elif decision.notice == 'session_ended' %}{{ decision.session.status }}.
+            {%- set seconds = decision.elapsed_seconds %} Charging time:
+            {% if seconds >= 3600 %}{{ seconds // 3600 }} h {% endif -%}
+            {% if seconds >= 60 %}{{ (seconds % 3600) // 60 }} min {% endif -%}
+            {{ seconds % 60 }} s.
             {%- if not notification_finished %} Start a new session from the dashboard if the battery needs
             more charge.{% endif %}
             {%- else %}Off-peak pricing has started, so the scheduled

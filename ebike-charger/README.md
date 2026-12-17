@@ -120,9 +120,8 @@ Things this pair taught the blueprint:
 - **Confirmed shutoff.** The automation retries shutoff until the plug
   reports `off`, notifies you if it does not, and blocks new starts until
   it does. The Home Assistant alert clears once the plug confirms.
-- **Session alerts.** A notification when charging finishes, or when a
-  session you expected to continue stops, such as after a restart or a
-  fault, with the reason.
+- **Session alerts.** When charging finishes or stops unexpectedly, the
+  notification gives the reason and total charging time, excluding pauses.
 - **Phone notifications.** Optional actions send the same alerts to your
   phone, and you pick which ones. Each automation keeps its own
   notifications, so two chargers do not overwrite each other's alerts.
@@ -215,11 +214,18 @@ events. Each title starts with the automation's name.
 | Event | `notification_kind` | When |
 | --- | --- | --- |
 | **Shutoff unconfirmed** | `check_relay` | The plug did not report `off` after a stop. Skipped if it reports `off` before the alert goes out. The Home Assistant notification clears when it does; a phone notification stays. |
-| **Charging finished** or **Charging stopped** | `session_ended` | A session reached its target, or a session you did not stop ended, such as after a restart, stale readings, or peak pricing. The message gives the reason. |
+| **Charging finished** or **Charging stopped** | `session_ended` | A session reached its target or ended unexpectedly, such as after a restart, stale readings, or peak pricing. The message gives the reason and total charging time. |
 | **Scheduled charging started** | `scheduled_start` | A start you scheduled for off-peak began. |
 
-To also get them on your phone, add an
-action under **Phone notifications → Notification actions**. For the
+Charging time adds up the intervals from when the plug confirms `on` until
+the automation requests a pause or stop. It excludes scheduled waits and
+pauses. For example, 30 minutes before a peak pause and 15 minutes after
+it give 45 minutes of charging time. This measures plug-on time, including
+any time the charger draws little or no power. The dashboard's **Last
+session** still shows the most recent plug-on interval.
+
+To also get notifications on your phone, add an action under
+**Phone notifications → Notification actions**. For the
 Home Assistant Companion app:
 
 ```yaml
