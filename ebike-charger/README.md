@@ -9,23 +9,19 @@ Blueprints Exchange post checklist:
    peak pause)". Tags: automation, energy, switch, blueprint. If the composer
    shows one tag repeated after you reopen a draft, clear the tags and pick
    them again.
-4. The post is forum-post.md: a short summary that links to this README for
-   the full guide. Paste it as it is. When a change here affects the
-   summary, update forum-post.md in the same pull request, following these
-   rules:
+4. Use "first forum-post.md" for the opening post. It links to this README
+   for the full guide. Before publishing, check the version and features
+   against the blueprint available from the import badge.
+   - Lead with the current version and omit the release history.
    - Keep each paragraph on one line. The forum shows every line break.
    - Use absolute links, because the forum does not load relative paths.
      Point images at raw.githubusercontent.com and other files at their
      github.com pages. The forum shows the images from there, so there is
      nothing to upload.
-   - Leave out links to product pages, such as the charger and plug in
-     "Tested hardware", and keep the product names as plain text. The
-     moderators sent the first post back as spam for those links. Links to
-     GitHub and home-assistant.io are fine.
-   - Link ebike-charger.yaml rather than pasting it: it is longer than the
-     forum's 32,000-character post limit.
+   - Never include vendor links. Keep product names as plain text.
+   - Keep the draft under 30,000 characters, including Markdown. Link to
+     ebike-charger.yaml on GitHub because the full YAML exceeds that limit.
    - New forum accounts can embed at most 5 images in a post.
-   - Update the version on its last line.
 5. When you update the blueprint, keep input names and selectors, give new
    inputs a default, and add a line under "Changelog".
 -->
