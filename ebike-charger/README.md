@@ -9,23 +9,19 @@ Blueprints Exchange post checklist:
    peak pause)". Tags: automation, energy, switch, blueprint. If the composer
    shows one tag repeated after you reopen a draft, clear the tags and pick
    them again.
-4. The post is forum-post.md: a short summary that links to this README for
-   the full guide. Paste it as it is. When a change here affects the
-   summary, update forum-post.md in the same pull request, following these
-   rules:
+4. Use "first forum-post.md" for the opening post. It links to this README
+   for the full guide. Before publishing, check the version and features
+   against the blueprint available from the import badge.
+   - Lead with the current version and omit the release history.
    - Keep each paragraph on one line. The forum shows every line break.
    - Use absolute links, because the forum does not load relative paths.
      Point images at raw.githubusercontent.com and other files at their
      github.com pages. The forum shows the images from there, so there is
      nothing to upload.
-   - Leave out links to product pages, such as the charger and plug in
-     "Tested hardware", and keep the product names as plain text. The
-     moderators sent the first post back as spam for those links. Links to
-     GitHub and home-assistant.io are fine.
-   - Link ebike-charger.yaml rather than pasting it: it is longer than the
-     forum's 32,000-character post limit.
+   - Never include vendor links. Keep product names as plain text.
+   - Keep the draft under 30,000 characters, including Markdown. Link to
+     ebike-charger.yaml on GitHub because the full YAML exceeds that limit.
    - New forum accounts can embed at most 5 images in a post.
-   - Update the version on its last line.
 5. When you update the blueprint, keep input names and selectors, give new
    inputs a default, and add a line under "Changelog".
 -->
@@ -120,11 +116,8 @@ Things this pair taught the blueprint:
 - **Confirmed shutoff.** The automation retries shutoff until the plug
   reports `off`, notifies you if it does not, and blocks new starts until
   it does. The Home Assistant alert clears once the plug confirms.
-- **Off-peak reminder.** A notification when off-peak pricing starts and no
-  session is active.
-- **Session alerts.** A notification when charging finishes, or when a
-  session you expected to continue stops, such as after a restart or a
-  fault, with the reason.
+- **Session alerts.** When charging finishes or stops unexpectedly, the
+  notification gives the reason and total charging time, excluding pauses.
 - **Phone notifications.** Optional actions send the same alerts to your
   phone, and you pick which ones. Each automation keeps its own
   notifications, so two chargers do not overwrite each other's alerts.
@@ -211,18 +204,24 @@ Only one automation may use a given pair of text helpers.
 
 ## Phone notifications
 
-The automation always creates a Home Assistant notification for four
+The automation always creates a Home Assistant notification for three
 events. Each title starts with the automation's name.
 
 | Event | `notification_kind` | When |
 | --- | --- | --- |
 | **Shutoff unconfirmed** | `check_relay` | The plug did not report `off` after a stop. Skipped if it reports `off` before the alert goes out. The Home Assistant notification clears when it does; a phone notification stays. |
-| **Charging finished** or **Charging stopped** | `session_ended` | A session reached its target, or a session you did not stop ended, such as after a restart, stale readings, or peak pricing. The message gives the reason. |
+| **Charging finished** or **Charging stopped** | `session_ended` | A session reached its target or ended unexpectedly, such as after a restart, stale readings, or peak pricing. The message gives the reason and total charging time. |
 | **Scheduled charging started** | `scheduled_start` | A start you scheduled for off-peak began. |
-| **Off-peak pricing started** | `reminder` | Peak ended and no session is running. |
 
- To also get them on your phone, add an
-action under **Phone notifications → Notification actions**. For the
+Charging time adds up the intervals from when the plug confirms `on` until
+the automation requests a pause or stop. It excludes scheduled waits and
+pauses. For example, 30 minutes before a peak pause and 15 minutes after
+it give 45 minutes of charging time. This measures plug-on time, including
+any time the charger draws little or no power. The dashboard's **Last
+session** still shows the most recent plug-on interval.
+
+To also get notifications on your phone, add an action under
+**Phone notifications → Notification actions**. For the
 Home Assistant Companion app:
 
 ```yaml
@@ -232,8 +231,7 @@ Home Assistant Companion app:
     message: "{{ notification_message }}"
 ```
 
-**Run them for** picks which events also run your actions. Clear
-**Off-peak reminder** if a daily reminder is too much. Use
+**Run them for** picks which events also run your actions. Use
 `notification_kind` in actions that treat the events differently. For
 example, an iPhone can make the shutoff alert break through Focus:
 
@@ -338,9 +336,8 @@ watching:
    the plug reports `off` within a few seconds.
 5. A full charge ends on its own: the session stops with **Charge
    complete**, the plug switches off, and you get **Charging finished**.
-6. Phone notifications arrive. To test without the plug switching on, set
-   **Peak end** a couple of minutes ahead while nothing is charging. At
-   that time you get **Off-peak pricing started**. Set it back afterwards.
+6. If you enabled phone notifications for **Charging finished or stopped**,
+   check that **Charging finished** also reached your phone in step 5.
 7. The session time limit suits the charger and battery instructions.
 
 ## Tuning
