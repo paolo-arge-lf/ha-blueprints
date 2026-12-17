@@ -19,7 +19,7 @@ The full guide, with the helper table, dashboard setup, tuning, and troubleshoot
 - **Fail-safe stops** at the session deadline, on stale power readings, when no charging is detected, on a manual plug shutoff, and after a Home Assistant restart.
 - **The plug's own button** works as Start and Stop, on plugs that report a local press as a switch change.
 - **Start needs a person**: the dashboard, the Companion app, a voice assistant, or the plug's button. Stop works from anywhere, so a bedtime or leaving-home automation can end charging.
-- **Notifications** when charging finishes or stops unexpectedly (with the reason), when a scheduled start begins, when shutoff is unconfirmed, and when off-peak pricing starts. Optional actions send them to your phone.
+- **Notifications** when charging finishes or stops unexpectedly (with the reason), when a scheduled start begins, and when shutoff is unconfirmed. Optional actions send them to your phone.
 - **Logbook entries** for each stop, with the reason and the last power reading.
 - **Companion dashboard** on one phone screen: status and live power, one Start/Stop button, the two charge toggles, today's tariff as a colored 24-hour bar, the last session, and 6 hours of power.
 

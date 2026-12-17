@@ -14,7 +14,7 @@ can remain home and awake for the session.
   `input_datetime.ebike_charger_peak_end` use Home Assistant's local time.
   The default peak interval begins at 4:00 p.m. and ends at 9:00 p.m.
   Verify the schedule and eligible days against the actual utility tariff
-  before enabling reminders.
+  before using off-peak charging.
 - An end time earlier than the start time spans midnight. The whole
   window uses the weekday on which it starts.
 - Missing peak times or equal start and end times block starts with **Charge
@@ -41,8 +41,8 @@ can remain home and awake for the session.
   switch confirmation timeout. A press while paused or scheduled works like
   Stop. A press that turns the relay off during charging ends the session
   as a manual plug shutoff.
-- At the configured peak end, send a reminder if no session is active or
-  scheduled. The reminder alone leaves the relay off for an idle charger.
+- When peak pricing ends and the charger is idle, leave the relay off
+  and send no notification.
 - Supervision is a household rule. Press a start button only while home and
   awake and able to supervise. Stop the session before leaving or going to
   sleep, including during a peak pause. The charging controls tell the
@@ -336,20 +336,17 @@ cached value or receiving an out-of-order report leaves freshness unchanged.
 ## Notifications
 
 - Create a Home Assistant notification for an unconfirmed shutoff, a
-  session that ends without the user stopping it, a scheduled start that
-  begins, and the off-peak reminder. Start each title with the
-  automation's name. Derive notification IDs from the automation's entity
-  ID: one for shutoff alerts, one for session ends, and one shared by the
-  scheduled start and the reminder, so a scheduled start replaces that
-  automation's reminder and two charger automations keep separate
-  notifications.
+  session that ends without the user stopping it, or a scheduled session
+  that starts. Start each title with the automation's name. Give each
+  event its own notification ID based on the automation's entity ID so
+  two chargers keep separate notifications.
 - Send a session-end notice when a starting, charging, paused, or
   scheduled session ends. Title it **Charging finished** for charge
   complete and the 80% target, and **Charging stopped** otherwise, with the
   reason as the message. Skip it for Stop, a plug shutoff, a cancelled
   scheduled start or peak pause, and a pause for peak pricing.
 - Optionally run user-supplied notification actions after the Home
-  Assistant notification, for the events the user selects (all four by
+  Assistant notification, for the events the user selects (all three by
   default). Give the actions `notification_kind`, `notification_title`, and
   `notification_message`. Notify last in a run, after relay commands,
   session state, and dashboard updates, so a slow or failing action cannot
@@ -371,7 +368,7 @@ dashboard reflects them.
 | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 3:59 p.m., 4:00 p.m., 8:59:59 p.m., and 9:00 p.m. | A new off-peak request starts at 3:59 and 9:00, and is scheduled at 4:00 and 8:59:59. At 4:00 the off-peak modes request relay-off. At 9:00 a scheduled start begins with a fresh deadline, and an 80% session with confirmed shutoff and time left on its original deadline resumes. |
 | Scheduled start | At 8:15 p.m. with both toggles on, **Start charging** leaves the relay off and shows **Scheduled** with a 9:00 p.m. start. Before the press, the button reads **Schedule for off-peak · 9:00 PM**; afterwards it reads **Cancel scheduled start · 9:00 PM**. Repeated Start presses change nothing. At 9:00 the relay turns on in 80% mode with a 720-minute deadline counted from 9:00, and a notification says scheduled charging started. Stop, turning Off-Peak off, or a restart before 9:00 cancels it and leaves the relay off. |
-| Stop, deadline, or restart during a peak pause | Each ends the paused session. A late off-peak reminder leaves the plug off. A paused session is never resumed by a new peak-time request. |
+| Stop, deadline, or restart during a peak pause | Each ends the paused session. When peak pricing ends, the plug stays off and no notification is sent. A paused session is never resumed by a new peak-time request. |
 | Relay shutoff unconfirmed during peak | Retry and alert as for any failed shutoff. Even if the relay later confirms `off`, the interrupted session stays cancelled. |
 | Plug button | With the relay off and no session, a press at the plug off-peak starts a session in the selected mode and the dashboard shows **Stop charging**. During peak with both toggles on, the plug turns back off and the dashboard shows **Scheduled**. With a blocked start, such as a 0 W cutoff and no BMS, the plug turns back off and the status shows the reason. A press while paused or scheduled ends the session, and a press during charging ends it as a plug shutoff. A relay change sent by Home Assistant is not treated as a press. |
 | Rapid or repeated start requests | Simultaneous requests issue one relay-on command and create one session. The dashboard switches to **Stop charging**. A repeated Start request leaves the session state and deadline intact. |
@@ -397,8 +394,8 @@ dashboard reflects them.
 | Automation reload during charging                 | The active session keeps its mode and deadlines. Recovery applies overdue stop rules immediately and resets pending dwell if the session continues.                                                                                                                                                                                             |
 | Home Assistant Core restart during charging       | The interrupted session ends. Shutoff is checked, and starting again requires a fresh manual request after `off` is confirmed.                                                                                                                                                                                                                  |
 | Relay confirmation or power recovery              | Test `unknown` and `unavailable` before start, during charging, and during shutoff. Starts require confirmed `off`. Loss of relay status during charging ends the session as a fault. Unconfirmed shutoff alerts the user and blocks starts. On reconnect, retry shutoff if the relay reports `on`. Power restoration does not trigger a start. |
-| Phone notification | With a mobile notification action and all three events selected, an unconfirmed shutoff, a scheduled start, and an off-peak reminder each create a Home Assistant notification titled with the automation's name and run the action with the same title and message. Clearing **Off-peak reminder** keeps the Home Assistant reminder but skips the action. A failing action leaves the relay command, session state, and dashboard update in place. |
-| Two charger automations | Each automation's shutoff alert and off-peak notification use IDs based on its own entity ID, so one charger's notification never replaces the other's. |
+| Phone notification | With a mobile notification action and all three events selected, an unconfirmed shutoff, a scheduled start, and a completed session each create a Home Assistant notification titled with the automation's name and run the action with the same title and message. Clearing **Scheduled charging started** keeps the Home Assistant notification but skips the action. A failing action leaves the relay command, session state, and dashboard update in place. |
+| Two charger automations | Each automation's notifications use IDs based on its own entity ID, so one charger's notification never replaces the other's. |
 | Helper input defaults | Creating an automation after creating the helpers from the table fills in all twelve helper inputs, and changing **Stop when power is** or **For** on the dashboard changes the wattage rule. Without the two optional helpers, the defaults still apply and the rule uses **At or above** and the built-in duration. With the session or runtime helper missing, **Start charging** leaves the relay off. |
 | Start and Stop sources | A Start press from the dashboard starts a session. A Start press from another automation leaves the relay off and the session unchanged. A Stop press from another automation ends an active, paused, or scheduled session. Reloading the button helpers or restarting does not count as a press. |
 | Relay turned on from Home Assistant | With no session, turning the plug on from the Home Assistant UI switches it back off. A press of the plug's own button starts a session. |

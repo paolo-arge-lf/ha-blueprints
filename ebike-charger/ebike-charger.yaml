@@ -12,7 +12,7 @@ blueprint:
     - Ends the session on charge completion, the session deadline, stale power readings, a manual plug shutoff, or a Home Assistant restart.
     - With **Off-peak only** on, a Start during peak schedules the session for when off-peak pricing begins, and notifies you when it starts. An 80% session pauses for peak pricing and resumes afterwards within its original deadline.
     - Retries shutoff and notifies you when the plug does not confirm that it is off, and blocks new starts until it does.
-    - Tells you when a session stops unexpectedly, such as after a restart or a fault, and reminds you when off-peak pricing starts. Optional actions send these alerts to your phone.
+    - Tells you when charging finishes or stops unexpectedly, such as after a restart or a fault. Optional actions send these alerts to your phone.
     - Writes each stop and its reason to the logbook.
 
     **Requirements**
@@ -98,7 +98,7 @@ blueprint:
             a `notify.mobile_app_*` action. Use `{{ notification_title }}` and
             `{{ notification_message }}` in their data, and
             `{{ notification_kind }}` (`check_relay`, `session_ended`,
-            `scheduled_start`, or `reminder`) to tell them apart. Keep them quick, without waits or
+            or `scheduled_start`) to tell them apart. Keep them quick, without waits or
             delays, because they run inside the charger's control loop.
           default: []
           selector:
@@ -106,7 +106,7 @@ blueprint:
         notify_events:
           name: Run them for
           description: The notifications that also run the actions above.
-          default: [check_relay, session_ended, scheduled_start, reminder]
+          default: [check_relay, session_ended, scheduled_start]
           selector:
             select:
               multiple: true
@@ -114,7 +114,6 @@ blueprint:
                 - { value: check_relay, label: Shutoff unconfirmed }
                 - { value: session_ended, label: Charging finished or stopped }
                 - { value: scheduled_start, label: Scheduled charging started }
-                - { value: reminder, label: Off-peak reminder }
     helpers:
       name: Helpers
       icon: mdi:form-select
@@ -428,7 +427,7 @@ triggers:
     id: peak_start
   - trigger: time
     at: !input peak_end_helper
-    id: reminder
+    id: peak_end
   - trigger: state
     entity_id:
       - !input peak_start_helper
@@ -519,7 +518,6 @@ actions:
         {% set clock = now().strftime('%H:%M:%S') %}
         {{ schedule_ok and (peak_today and peak_start <= clock < peak_end if peak_start < peak_end
            else (peak_today and clock >= peak_start) or (peak_yesterday and clock < peak_end)) }}
-      eligible_day: "{{ peak_today if peak_start < peak_end else peak_yesterday }}"
       cutoff_80_watts: "{{ states(cutoff_helper) | float(0) }}"
       # An optional helper that is not selected, or selected but never created, falls back to the
       # built-in setting. One that exists but is unavailable or invalid makes the 80% rule unavailable.
@@ -644,7 +642,7 @@ actions:
             {% set state.reason = 'Peak pause cancelled: relay off is unconfirmed' %}
           {% elif battery_fresh and battery_at_target %}
             {% set state.reason = 'Battery-saver target reached' %}
-          {% elif not in_peak and event in ['reminder', 'watchdog', 'schedule_changed'] %}
+          {% elif not in_peak and event in ['peak_end', 'watchdog', 'schedule_changed'] %}
             {% if battery_sensor and not battery_fresh %}
               {% set state.reason = 'Battery telemetry stale' %}
             {% else %}
@@ -663,7 +661,7 @@ actions:
             {% if now_ms >= old.get('confirm_by', 0) %}
               {% set state.reason = 'Scheduled start cancelled: relay off is unconfirmed' %}
             {% endif %}
-          {% elif not in_peak and event in ['reminder', 'watchdog', 'schedule_changed'] %}
+          {% elif not in_peak and event in ['peak_end', 'watchdog', 'schedule_changed'] %}
             {% if saver_session and battery_sensor and not battery_fresh %}
               {% set state.reason = 'Battery telemetry stale' %}
             {% elif saver_session and battery_fresh and battery_at_target %}
@@ -810,8 +808,6 @@ actions:
           {% else %}
             {% set state.start_mode = requested_mode %}
           {% endif %}
-        {% elif event == 'reminder' and ready and schedule_ok and eligible_day and not in_peak and relay_state == 'off' %}
-          {% set state.notice = 'reminder' %}
         {% elif event == 'runtime_changed' or (event in ['reload', 'core_start', 'inspect']
                  and (not ready or old.get('status', '') in ['', 'Commissioning required'])) %}
           {% set state.next = dict(old, status='Ready for a supervised start' if ready else start_block) %}
@@ -924,7 +920,7 @@ actions:
   # the relay, session, or dashboard updates above. A shutoff alert is dropped
   # if the plug reported off while this run retried the shutoff.
   - if: >-
-      {{ decision.notice in ['scheduled_start', 'reminder', 'session_ended']
+      {{ decision.notice in ['scheduled_start', 'session_ended']
          or (decision.notice == 'check_relay' and not is_state(relay, 'off')) }}
     then:
       - variables:
@@ -937,19 +933,16 @@ actions:
             {{ this.attributes.get('friendly_name', 'E-bike charger') if this else 'E-bike charger' }}:
             {{ ('Charging finished' if notification_finished else 'Charging stopped')
                if decision.notice == 'session_ended' else
-               {'check_relay': 'Shutoff unconfirmed', 'scheduled_start': 'Scheduled charging started',
-                'reminder': 'Off-peak pricing started'}[decision.notice] }}
+               {'check_relay': 'Shutoff unconfirmed', 'scheduled_start': 'Scheduled charging started'}[decision.notice] }}
           notification_message: >-
             {% if decision.notice == 'check_relay' %}{{ decision.session.status }}. Check the plug in person.
             Charging starts are blocked until Home Assistant confirms the relay is off.
             {%- elif decision.notice == 'session_ended' %}{{ decision.session.status }}.
             {%- if not notification_finished %} Start a new session from the dashboard if the battery needs
             more charge.{% endif %}
-            {%- elif decision.notice == 'scheduled_start' %}Off-peak pricing has started, so the scheduled
+            {%- else %}Off-peak pricing has started, so the scheduled
             charging session is starting. Stay home and awake to supervise it.
-            {%- else %}Off-peak pricing has started. Start charging only if you can remain home and awake
-            to supervise.{% endif %}
-          # A scheduled start replaces that automation's off-peak reminder.
+            {%- endif %}
           notification_id: >-
             {{ notification_prefix
                ~ {'check_relay': '_check_relay', 'session_ended': '_session'}.get(decision.notice, '_off_peak') }}

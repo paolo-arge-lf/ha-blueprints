@@ -120,8 +120,6 @@ Things this pair taught the blueprint:
 - **Confirmed shutoff.** The automation retries shutoff until the plug
   reports `off`, notifies you if it does not, and blocks new starts until
   it does. The Home Assistant alert clears once the plug confirms.
-- **Off-peak reminder.** A notification when off-peak pricing starts and no
-  session is active.
 - **Session alerts.** A notification when charging finishes, or when a
   session you expected to continue stops, such as after a restart or a
   fault, with the reason.
@@ -211,7 +209,7 @@ Only one automation may use a given pair of text helpers.
 
 ## Phone notifications
 
-The automation always creates a Home Assistant notification for four
+The automation always creates a Home Assistant notification for three
 events. Each title starts with the automation's name.
 
 | Event | `notification_kind` | When |
@@ -219,9 +217,8 @@ events. Each title starts with the automation's name.
 | **Shutoff unconfirmed** | `check_relay` | The plug did not report `off` after a stop. Skipped if it reports `off` before the alert goes out. The Home Assistant notification clears when it does; a phone notification stays. |
 | **Charging finished** or **Charging stopped** | `session_ended` | A session reached its target, or a session you did not stop ended, such as after a restart, stale readings, or peak pricing. The message gives the reason. |
 | **Scheduled charging started** | `scheduled_start` | A start you scheduled for off-peak began. |
-| **Off-peak pricing started** | `reminder` | Peak ended and no session is running. |
 
- To also get them on your phone, add an
+To also get them on your phone, add an
 action under **Phone notifications → Notification actions**. For the
 Home Assistant Companion app:
 
@@ -232,8 +229,7 @@ Home Assistant Companion app:
     message: "{{ notification_message }}"
 ```
 
-**Run them for** picks which events also run your actions. Clear
-**Off-peak reminder** if a daily reminder is too much. Use
+**Run them for** picks which events also run your actions. Use
 `notification_kind` in actions that treat the events differently. For
 example, an iPhone can make the shutoff alert break through Focus:
 
@@ -338,9 +334,8 @@ watching:
    the plug reports `off` within a few seconds.
 5. A full charge ends on its own: the session stops with **Charge
    complete**, the plug switches off, and you get **Charging finished**.
-6. Phone notifications arrive. To test without the plug switching on, set
-   **Peak end** a couple of minutes ahead while nothing is charging. At
-   that time you get **Off-peak pricing started**. Set it back afterwards.
+6. If you enabled phone notifications for **Charging finished or stopped**,
+   check that **Charging finished** also reached your phone in step 5.
 7. The session time limit suits the charger and battery instructions.
 
 ## Tuning
