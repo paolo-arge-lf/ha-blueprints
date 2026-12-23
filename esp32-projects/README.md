@@ -17,7 +17,7 @@ Set up your computer:
 
 | Part | Details |
 | --- | --- |
-| Module | ESP32-C6-WROOM-1 with PCB antenna, marked `MCN8`. The board in the photo has 8 MB of flash; [check yours](linux-setup.md#check-the-flash-size). |
+| Module | ESP32-C6-WROOM-1 with PCB antenna, marked `MCN8`. The board in the photo has 8 MB of flash; check yours [with Rust](rust-setup.md#check-the-board-container) or [with ESP-IDF](linux-setup.md#check-the-flash-size). |
 | Chip revision | v0.2. Some v0.2 chips have a system timer fault; see [ESPHome's ESP32-C6 notes](https://esphome.io/components/esp32/#esp32-c6). |
 | `UART` USB-C port | Goes through the CP2102 USB-to-serial chip. Appears on Linux as `/dev/ttyUSB*`. |
 | `USB` USB-C port | Goes straight to the ESP32-C6, for flashing, console and JTAG debugging. Appears on Linux as `/dev/ttyACM*`. |

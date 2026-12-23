@@ -2,7 +2,7 @@
 include = ["esp-config.toml"]
 
 [target.riscv32imac-unknown-none-elf]
-runner = "espflash flash --monitor --chip esp32c6 --flash-size 8mb"
+runner = "espflash flash --monitor --chip esp32c6"
 # Required to obtain backtraces from `esp-backtrace`.
 rustflags = ["-C", "force-frame-pointers"]
 
@@ -11,4 +11,4 @@ target = "riscv32imac-unknown-none-elf"
 
 [alias]
 # Runs the hardware-independent tests on the computer.
-test-host = "test --lib --target x86_64-unknown-linux-gnu"
+test-host = "test --lib --target host-tuple"
