@@ -3121,6 +3121,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "pa001-core"
+version = "0.1.0"
+
+[[package]]
 name = "pa001-led-matter-over-thread"
 version = "0.1.0"
 dependencies = [

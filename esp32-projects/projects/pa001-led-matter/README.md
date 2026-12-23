@@ -70,6 +70,7 @@ After a restart, Home Assistant can take about two minutes to reconnect.
 
 | Path | Contents |
 | --- | --- |
+| `crates/pa001-core` | What SW1 and the LED do, tested on the computer. The firmwares don't use it yet |
 | `crates/pa001-matter` | The light, its test identity and its storage, shared by both firmwares |
 | `crates/pa001-led-matter-over-wifi` | The Wi-Fi firmware |
 | `crates/pa001-led-matter-over-thread` | The Thread firmware |
