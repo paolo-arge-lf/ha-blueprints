@@ -474,7 +474,7 @@ mod tests {
                 matter,
                 panel,
                 light,
-                controls: Controls::new(panel),
+                controls: Controls::new(panel, false),
                 uptime: Duration::ZERO,
             };
             let script = async {
@@ -501,6 +501,19 @@ mod tests {
             device.press_once().await;
             assert!(!device.light.on_off.on_off());
             assert_eq!(device.led().await, DARK);
+        });
+    }
+
+    #[test]
+    fn letting_go_after_a_start_does_nothing() {
+        run(&MemKvBlobStore::new(), async |device| {
+            device.controls = Controls::new(device.panel, true);
+            device.sw1(true, Duration::from_millis(300)).await;
+            device.sw1(false, Duration::from_millis(500)).await;
+            assert!(!device.light.on_off.on_off());
+
+            device.press_once().await;
+            assert!(device.light.on_off.on_off());
         });
     }
 

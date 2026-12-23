@@ -66,7 +66,7 @@ async fn run_panel(panel: &'static Panel, parts: PanelParts) {
     watchdog.enable();
 
     let mut clock = Clock::default();
-    let mut controls = Controls::new(panel);
+    let mut controls = Controls::new(panel, sw1.is_low());
     loop {
         let now = Duration::from_micros(Instant::now().duration_since_epoch().as_micros());
         let Some(elapsed) = clock.tick(now) else {

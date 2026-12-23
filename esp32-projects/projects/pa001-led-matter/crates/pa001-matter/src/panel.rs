@@ -166,11 +166,12 @@ pub struct Controls<'a> {
 }
 
 impl<'a> Controls<'a> {
-    pub fn new(panel: &'a Panel) -> Self {
+    /// `pressed` is whether SW1 is pressed already. That press does nothing.
+    pub fn new(panel: &'a Panel, pressed: bool) -> Self {
         let light = panel.light();
         Self {
             panel,
-            button: Button::default(),
+            button: Button::new(pressed),
             frame: 0,
             shown: (light, light.shade()),
         }
