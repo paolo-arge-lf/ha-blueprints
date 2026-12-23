@@ -11,9 +11,9 @@ firmwares with the same features:
 
 > [!NOTE]
 > **Work in progress.** Both firmwares build and describe the full light, but
-> they only log changes. They don't control the LED or read SW1 yet. The Wi-Fi
-> firmware starts on the board, but pairing hasn't been tested. The Thread
-> firmware hasn't run on a board.
+> they only log changes. They don't control the LED or read SW1 yet, so the LED
+> keeps the last color it was given until the board loses power. The Wi-Fi
+> firmware works with Home Assistant. The Thread firmware hasn't run on a board.
 
 ## Build and flash
 
@@ -41,6 +41,30 @@ Flashing the same firmware again keeps the pairing. Before switching to the othe
 one, also remove the light from Home Assistant.
 
 `just check` runs the same checks as GitHub, and `just` lists every command.
+
+## Pair with Home Assistant
+
+The firmwares use the Matter project's test identity, which Home Assistant and
+Android reject at first. Set these up once:
+
+1. On Android, add vendor ID `0xFFF1` with product IDs `0x8001` and `0x8002` to a
+   project in the Google Home Developer Console. The phone does the pairing, and
+   it [only accepts registered test devices](https://developers.home.google.com/matter/integration/pair).
+2. In Home Assistant, open the Matter Server's configuration, turn on
+   `enable_test_net_dcl` and restart it.
+
+> [!NOTE]
+> With `enable_test_net_dcl` on, Home Assistant accepts any test device that you
+> choose to add, not only this one.
+
+Then pair the board within 15 minutes of starting it:
+
+1. For the Wi-Fi firmware, connect the phone to a **2.4 GHz** network. The phone
+   gives the board the network that it is using, and the board can't use 5 or
+   6 GHz.
+2. In the Home Assistant app, add a Matter device with the code `3497-011-2332`.
+
+After a restart, Home Assistant can take about two minutes to reconnect.
 
 ## What's here
 
