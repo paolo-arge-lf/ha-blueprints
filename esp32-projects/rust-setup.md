@@ -100,6 +100,14 @@ The projects here include these tasks, under **Terminal → Run Task**:
 
 The same commands work in any container terminal, from the project's folder.
 
+### Check the board (container)
+
+This shows the chip revision, flash size and features, and restarts the board:
+
+```bash
+espflash board-info
+```
+
 ## Add a new project (container)
 
 Every project is independent, with its own dependencies and chip, so upgrading
@@ -117,11 +125,12 @@ change, including the one that drives the RGB LED.
 The generated project flashes and logs over the board's `USB` port. Compared
 with it, `esp32-rgb` has a few changes worth copying:
 
-- **`.vscode` is committed.** The generated `.gitignore` excludes it.
-- **Flash size is set to 8 MB** in `.cargo/config.toml`, to match this board.
-- **Logic can be tested on the computer.** Chip-only dependencies are limited to
-  the chip in `Cargo.toml`, `build.rs` applies its linker options only to the
-  program, and `test-host` is defined in `.cargo/config.toml`.
+- **`.vscode` is committed.** Delete the generated `.gitignore`, which excludes
+  it. The one in `esp32-projects` already covers build output.
+- **Logic can be tested on the computer.** Chip-only dependencies are under
+  `cfg(target_os = "none")` in `Cargo.toml`, `build.rs` applies its linker
+  options only to the program, and `test-host` is defined in
+  `.cargo/config.toml`.
 
 For another chip, change `esp32c6` and add its Rust target. The ESP32, ESP32-S2
 and ESP32-S3 need Espressif's own Rust toolchain; see
@@ -132,6 +141,8 @@ and ESP32-S3 need Espressif's own Rust toolchain; see
 | Problem | Try |
 | --- | --- |
 | `Permission denied` when flashing from VS Code | Log out of the desktop and back in after joining `dialout`. Then run `distrobox stop esp32`, which also closes the container's VS Code, and start again. |
+| ``linker `cc` not found`` | Run `sudo apt install build-essential` in the container. |
+| Flashing works but no log appears | Connect the board's `USB` port. These projects log there, not on the `UART` port. |
 | `can't find crate for core` | Check `which cargo`. If it isn't the container's, re-enter with `--clean-path`. |
 | Rust errors throughout a project in VS Code | Open the project's own folder, not its parent. |
 | Two versions of `esp-hal` conflict | A driver crate may need an older esp-hal. In December 2026 `esp-hal-smartled` 0.18 needed 1.2 while `esp-generate` used 1.3, so `esp32-rgb` drives its LED directly. |
