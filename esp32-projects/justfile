@@ -1,5 +1,10 @@
-# Commands for the Rust projects. Run them in the container, from this folder or
-# any folder below it. `just` alone lists them.
+# Commands for the Rust projects. Run them in the container, from this folder.
+# `just` alone lists them.
+#
+# A project with its own justfile, such as a Cargo workspace, provides its own
+# check, test, flash and clean, and the commands here run those instead. Inside
+# that project's folder, `just` finds only those. Inside the other projects, it
+# finds the commands here.
 
 all := `cd projects && ls */Cargo.toml | xargs -n1 dirname | xargs`
 
@@ -18,6 +23,10 @@ check *projects=all:
         echo "== $project"
         (
             cd "projects/$project"
+            if [[ -f justfile ]]; then
+                just check
+                exit
+            fi
             set -x
             cargo fmt --check
             cargo test-host --locked
@@ -33,12 +42,22 @@ test *projects=all:
     set -euo pipefail
     for project in {{projects}}; do
         echo "== $project"
-        (cd "projects/$project" && cargo test-host)
+        (
+            cd "projects/$project"
+            if [[ -f justfile ]]; then just test; else cargo test-host; fi
+        )
     done
 
 # Build a project, replace the program on the board and show its log
-flash project:
-    cd projects/{{project}} && cargo run --release
+flash project *options:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd "projects/{{project}}"
+    if [[ -f justfile ]]; then
+        just flash {{options}}
+    else
+        cargo run --release {{options}}
+    fi
 
 # Delete build files to free disk space, for all projects or the ones named
 clean *projects=all:
@@ -46,5 +65,8 @@ clean *projects=all:
     set -euo pipefail
     for project in {{projects}}; do
         echo "== $project"
-        (cd "projects/$project" && cargo clean)
+        (
+            cd "projects/$project"
+            if [[ -f justfile ]]; then just clean; else cargo clean; fi
+        )
     done

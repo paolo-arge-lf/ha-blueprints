@@ -39,7 +39,7 @@ id -nG
 ## 2. Create the container (host)
 
 ```bash
-distrobox create --name esp32 --image docker.io/library/ubuntu:24.04 --home "$HOME/distrobox/esp32" --additional-packages "git curl ca-certificates build-essential just"
+distrobox create --name esp32 --image docker.io/library/ubuntu:24.04 --home "$HOME/distrobox/esp32" --additional-packages "git curl ca-certificates gnupg build-essential just"
 ```
 
 `--home` gives the container its own home folder, so the tools don't add files
@@ -63,7 +63,7 @@ make it run tools from your host instead of its own.
 | `Permission denied` on the port | Check that `id -nG` on the host lists `dialout`. If it doesn't, log out of the desktop and back in, or restart the computer. Then run `distrobox stop esp32`, which also closes the container's VS Code, and start again. |
 | Flashing can't connect | Hold `BOOT`, press and release `RESET`, release `BOOT`, then flash again. |
 | Port is busy | Close any other serial monitor using it. |
-| ``linker `cc` not found`` or `just: command not found` | Your container is older than these tools. In it, run `sudo apt install build-essential just`. |
+| ``linker `cc` not found``, or `command not found` for `just` or `gpg` | Your container is older than these tools. In it, run `sudo apt install build-essential just gnupg`. |
 
 ## Remove everything (host)
 

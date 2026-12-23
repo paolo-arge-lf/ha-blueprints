@@ -51,6 +51,13 @@ jobs:
         run: |
           rustup toolchain install
           rustup component add clippy rustfmt
+      - name: Cache dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: esp32-projects/projects/${{ matrix.project }}
+          key: ${{ matrix.project }}
+          # No tools are installed with Cargo here.
+          cache-bin: false
       - name: Install just
         run: sudo apt-get update -q && sudo apt-get install -qy just
       - name: Check

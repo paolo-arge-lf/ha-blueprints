@@ -1,0 +1,8 @@
+# Editor settings at the root. Projects commit their own .vscode folder.
+/.vscode/
+*.swp
+*~
+
+# Operating system files
+.DS_Store
+Thumbs.db
