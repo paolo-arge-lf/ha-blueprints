@@ -1,0 +1,27 @@
+[package]
+name = "pa001-led-matter-over-wifi"
+edition.workspace      = true
+publish.workspace      = true
+rust-version.workspace = true
+version.workspace      = true
+
+[[bin]]
+bench = false
+name  = "pa001-led-matter-over-wifi"
+path  = "src/main.rs"
+test  = false
+
+[dependencies]
+embassy-executor.workspace = true
+esp-alloc.workspace = true
+esp-backtrace.workspace = true
+esp-bootloader-esp-idf.workspace = true
+esp-hal.workspace = true
+esp-log.workspace = true
+esp-radio.workspace = true
+esp-rtos.workspace = true
+log.workspace = true
+pa001-matter.workspace = true
+portable-atomic.workspace = true
+rs-matter-embassy = { workspace = true, features = ["embassy-net"] }
+static_cell.workspace = true

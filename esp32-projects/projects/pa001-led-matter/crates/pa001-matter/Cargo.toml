@@ -1,0 +1,20 @@
+[package]
+name = "pa001-matter"
+edition.workspace      = true
+publish.workspace      = true
+rust-version.workspace = true
+version.workspace      = true
+
+[dependencies]
+log.workspace       = true
+rs-matter.workspace = true
+
+# Only for the chip, so the tests also build on the computer.
+[target.'cfg(target_os = "none")'.dependencies]
+embassy-embedded-hal.workspace   = true
+esp-bootloader-esp-idf.workspace = true
+esp-hal.workspace                = true
+rs-matter-embassy.workspace      = true
+
+[dev-dependencies]
+rs-matter = { workspace = true, features = ["os", "rustcrypto"] }

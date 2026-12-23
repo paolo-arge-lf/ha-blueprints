@@ -1,0 +1,24 @@
+# Keep compilation settings in this file and user/runtime settings in `esp-config.toml`.
+# `local.toml` in esp32-projects is optional and not committed.
+include = ["esp-config.toml", { path = "../../../local.toml", optional = true }]
+
+[target.riscv32imac-unknown-none-elf]
+# The partition table is found from the workspace folder only. Elsewhere this
+# fails, rather than flashing the default table over the saved pairing.
+runner = "espflash flash --monitor --chip esp32c6 --partition-table partitions.csv"
+rustflags = [
+  # Required to obtain backtraces from `esp-backtrace`.
+  "-C", "force-frame-pointers",
+  # Smaller software versions of what the chip's crypto needs.
+  "--cfg", "sha2_backend_soft=\"compact\"",
+  "--cfg", "aes_backend_soft=\"compact\"",
+]
+
+[build]
+target = "riscv32imac-unknown-none-elf"
+
+[env]
+# Room in the network stack for the addresses and routes that Matter asks for.
+XARXA_IFACE_ADDR_COUNT = "5"
+XARXA_SLAAC_PREFIX_COUNT = "3"
+XARXA_ROUTE_COUNT = "19"
