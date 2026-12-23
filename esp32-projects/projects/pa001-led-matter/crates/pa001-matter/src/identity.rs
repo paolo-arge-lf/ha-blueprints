@@ -13,6 +13,8 @@ use rs_matter::dm::devices::test::{DAC_PRIVKEY, TEST_BASIC_COMM, TEST_DEV_ATT, T
 pub struct Identity {
     pub info: BasicInfoConfig<'static>,
     /// Tells devices apart while pairing, so it differs between the firmwares.
+    /// Only the QR code has all of it. The 11-digit code has just the top four
+    /// bits, which are the same here so that both firmwares share one code.
     pub discriminator: u16,
     pub attestation: &'static dyn DeviceAttestation,
     pub private_key: CanonPkcSecretKeyRef<'static>,
@@ -30,6 +32,7 @@ impl Identity {
 
 pub const WIFI: Identity = Identity {
     info: BasicInfoConfig {
+        pid: 0x8001,
         product_name: "PA001 LED over Wi-Fi",
         device_name: "PA001 LED",
         ..TEST_DEV_DET

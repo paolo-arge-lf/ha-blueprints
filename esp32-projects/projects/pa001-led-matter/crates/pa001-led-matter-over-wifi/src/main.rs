@@ -29,7 +29,6 @@ use rs_matter_embassy::stack::wireless::BTP_BUMP_SIZE;
 use rs_matter_embassy::wireless::esp::EspWifiRadio;
 use rs_matter_embassy::wireless::{EmbassyWifi, EmbassyWifiNetwork};
 use static_cell::{ConstStaticCell, StaticCell};
-use tinyrlibc as _;
 
 // Application descriptor required by the ESP-IDF bootloader.
 esp_bootloader_esp_idf::esp_app_desc!();

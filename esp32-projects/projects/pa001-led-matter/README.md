@@ -64,7 +64,17 @@ Then pair the board within 15 minutes of starting it:
    6 GHz.
 2. In the Home Assistant app, add a Matter device with the code `3497-011-2332`.
 
+Both firmwares have the same code, so pair one board at a time. A board that
+isn't paired also shows a QR code in its log when it starts, which is different
+for each firmware.
+
 After a restart, Home Assistant can take about two minutes to reconnect.
+
+## Troubleshooting
+
+| Problem | Try |
+| --- | --- |
+| The firmware crashes when it starts, or forgets its pairing | Data from another project may be in the way. [Erase the board](#build-and-flash), flash it and pair it again. |
 
 ## What's here
 
