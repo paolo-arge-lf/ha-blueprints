@@ -122,8 +122,9 @@ Run `esp-generate` alone for a menu, or `esp-generate list-options` to see all
 the options. `unstable-hal` gives access to parts of esp-hal whose API may still
 change, including the one that drives the RGB LED.
 
-The generated project flashes and logs over the board's `USB` port. Compared
-with it, `esp32-rgb` has a few changes worth copying:
+The generated project flashes and logs over the board's `USB` port. Copy these
+changes from `esp32-rgb`. The [GitHub checks](../CONTRIBUTING.md#esp32-project-guidelines)
+need the second one, and find new projects by themselves:
 
 - **`.vscode` is committed.** Delete the generated `.gitignore`, which excludes
   it. The one in `esp32-projects` already covers build output.

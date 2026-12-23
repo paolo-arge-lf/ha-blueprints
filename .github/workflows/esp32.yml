@@ -1,0 +1,66 @@
+name: ESP32 projects
+
+on:
+  pull_request:
+    paths: ["esp32-projects/**", ".github/workflows/esp32.yml"]
+  push:
+    branches: [main]
+    paths: ["esp32-projects/**", ".github/workflows/esp32.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  list:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      projects: ${{ steps.find.outputs.projects }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Find Rust projects
+        id: find
+        working-directory: esp32-projects
+        shell: bash
+        run: |
+          projects=$(ls */Cargo.toml | xargs -n1 dirname | jq -Rnc '[inputs]')
+          echo "projects=$projects" | tee -a "$GITHUB_OUTPUT"
+
+  check:
+    needs: list
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        project: ${{ fromJSON(needs.list.outputs.projects) }}
+    name: ${{ matrix.project }}
+    defaults:
+      run:
+        working-directory: esp32-projects/${{ matrix.project }}
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        # The version and chip target come from the project's rust-toolchain.toml.
+        run: |
+          rustup toolchain install
+          rustup component add clippy rustfmt
+      - name: Formatting
+        run: cargo fmt --check
+      - name: Tests
+        run: cargo test-host --locked
+      - name: Lint tests
+        run: cargo clippy --locked --lib --tests --target host-tuple -- -D warnings
+      - name: Lint board program
+        run: cargo clippy --locked --release -- -D warnings
+      - name: Build board program
+        run: cargo build --locked --release
