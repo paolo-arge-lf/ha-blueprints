@@ -1,8 +1,9 @@
 # Home Assistant blueprints
 
 Home Assistant blueprints by Paolo Argentieri
-([paolo-arge-lf](https://github.com/paolo-arge-lf)). Each folder holds one
-blueprint with its setup guide.
+([paolo-arge-lf](https://github.com/paolo-arge-lf)). Each blueprint has
+its own folder with a setup guide. ESP32 hardware projects are in
+[esp32-projects](esp32-projects/).
 
 | Blueprint | What it does | Import |
 | --- | --- | --- |
