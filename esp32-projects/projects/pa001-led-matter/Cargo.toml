@@ -9,6 +9,7 @@ version      = "0.1.0"
 publish      = false
 
 [workspace.dependencies]
+pa001-core   = { path = "crates/pa001-core" }
 pa001-matter = { path = "crates/pa001-matter" }
 
 # rs-matter-embassy has no usable release yet, so it and what it needs from Git
@@ -22,12 +23,16 @@ rs-matter-embassy = { git = "https://github.com/sysgrok/rs-matter-embassy", rev 
   "esp",
   "groups",
   "log",
+  "persistent-subscriptions",
   "rustcrypto",
   "trouble",
 ] }
 
 embassy-embedded-hal = "0.6"
 embassy-executor = "0.10"
+embassy-futures = "0.1"
+embassy-sync = "0.9"
+embassy-time = "0.5"
 esp-alloc = "0.12"
 esp-backtrace = { version = "0.21", features = [
   "esp32c6",

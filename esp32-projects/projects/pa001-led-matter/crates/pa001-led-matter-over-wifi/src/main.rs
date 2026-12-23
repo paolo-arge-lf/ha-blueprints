@@ -7,6 +7,7 @@ extern crate alloc;
 use core::pin::pin;
 
 use embassy_executor::Spawner;
+use embassy_futures::select::{Either, select};
 use esp_alloc::heap_allocator;
 use esp_backtrace as _;
 use esp_hal::clock::CpuClock;
@@ -14,12 +15,15 @@ use esp_hal::flash::Flash;
 use esp_hal::ram;
 use esp_hal::rng::{Trng, TrngSource};
 use esp_hal::timer::timg::TimerGroup;
-use log::info;
+use log::{info, warn};
+use pa001_matter::board::{self, PanelParts};
 use pa001_matter::identity::WIFI as IDENTITY;
 use pa001_matter::light::{self, Light, Scenes};
+use pa001_matter::panel::Panel;
 use pa001_matter::storage;
 use rs_matter_embassy::enet::net::StaticPool;
 use rs_matter_embassy::matter::crypto::{Crypto, default_crypto};
+use rs_matter_embassy::matter::dm::clusters::basic_info::BasicInfoConfig;
 use rs_matter_embassy::matter::dm::endpoints::ROOT_ENDPOINT_ID;
 use rs_matter_embassy::matter::dm::{Async, EmptyHandler, Node};
 use rs_matter_embassy::matter::utils::init::InitMaybeUninit;
@@ -44,6 +48,8 @@ const RECLAIMED: usize = esp_bootloader_esp_idf::RECLAIMED_MEMORY_SIZE;
 
 type Stack = MatterStack<'static, TASK_MEMORY, EmbassyWifiNetwork>;
 
+static PANEL: Panel = Panel::new();
+static INFO: StaticCell<BasicInfoConfig> = StaticCell::new();
 static STACK: StaticCell<Stack> = StaticCell::new();
 static SCENES: StaticCell<Scenes> = StaticCell::new();
 static PACKETS: ConstStaticCell<StaticPool> = ConstStaticCell::new(StaticPool::new());
@@ -56,15 +62,28 @@ const NODE: Node = Node {
 async fn main(_spawner: Spawner) {
     let peripherals = esp_hal::init(esp_hal::Config::default().with_cpu_clock(CpuClock::max()));
     esp_log::init_usb!(peripherals);
-    info!("Starting {}", IDENTITY.info.product_name);
+    let info = INFO.init(IDENTITY.info(board::serial_number()));
+    info!("Starting {} {}", info.product_name, info.sw_ver_str);
 
     heap_allocator!(size: HEAP_SIZE - RECLAIMED);
     heap_allocator!(#[ram(reclaimed)] size: RECLAIMED);
 
-    esp_rtos::start(TimerGroup::new(peripherals.TIMG0).timer0);
+    let timers = TimerGroup::new(peripherals.TIMG0);
+    esp_rtos::start(timers.timer0);
+    board::start_panel(
+        &PANEL,
+        PanelParts {
+            led: peripherals.GPIO8,
+            sw1: peripherals.GPIO9,
+            rmt: peripherals.RMT,
+            rmt_channel: peripherals.RMT_CH0,
+            watchdog: timers.wdt,
+        },
+        peripherals.FROM_CPU_INTR2,
+    );
 
     let stack = STACK.uninit().init_with(MatterStack::init(
-        &IDENTITY.info,
+        info,
         IDENTITY.pairing().into(),
         IDENTITY.attestation,
     ));
@@ -76,7 +95,7 @@ async fn main(_spawner: Spawner) {
     );
     let mut rand = crypto.weak_rand().unwrap();
 
-    let light = Light::new(SCENES.uninit().init_with(Scenes::init()), &mut rand);
+    let light = Light::new(&PANEL, SCENES.uninit().init_with(Scenes::init()), &mut rand);
     let root = EmptyHandler.chain(
         |endpoint, _| endpoint == ROOT_ENDPOINT_ID,
         Async(Stack::root_handler(stack.matter(), &(), &mut rand)),
@@ -86,22 +105,37 @@ async fn main(_spawner: Spawner) {
     let mut flash = Flash::new(peripherals.FLASH, Default::default()).unwrap();
     let mut store = storage::open(&mut flash);
     stack.startup(&crypto, &mut store).await.unwrap();
-    let kv = stack.matter().kv(&mut store);
+    stack.matter().set_boot_reason(board::boot_reason());
+    info!(
+        "Boot reason: {:?}, reboots: {}",
+        stack.matter().boot_reason(),
+        stack.matter().reboot_count()
+    );
 
-    // Bluetooth, for pairing, runs at the same time as Wi-Fi.
-    pin!(stack.run_wifi(
-        EmbassyWifi::new(
-            EspWifiRadio::new(peripherals.WIFI, peripherals.BT),
-            PACKETS.take(),
-            rand,
-            true, // Use a random Bluetooth address
-            stack,
-        ),
-        &crypto,
-        (NODE, &handler),
-        &kv,
-        (),
-    ))
-    .await
-    .unwrap();
+    {
+        let kv = stack.matter().kv(&mut store);
+
+        // Bluetooth, for pairing, runs at the same time as Wi-Fi.
+        let matter = pin!(stack.run_wifi(
+            EmbassyWifi::new(
+                EspWifiRadio::new(peripherals.WIFI, peripherals.BT),
+                PACKETS.take(),
+                rand,
+                true, // Use a random Bluetooth address
+                stack,
+            ),
+            &crypto,
+            (NODE, &handler),
+            &kv,
+            (),
+        ));
+
+        match select(matter, PANEL.serve(stack.matter(), &crypto, &kv)).await {
+            Either::First(result) => return result.unwrap(),
+            Either::Second(()) => warn!("SW1: factory reset"),
+        }
+    }
+
+    stack.reset(&crypto, (NODE, &handler), store).await.unwrap();
+    esp_hal::system::software_reset();
 }

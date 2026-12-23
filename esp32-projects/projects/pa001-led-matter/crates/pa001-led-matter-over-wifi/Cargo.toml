@@ -13,6 +13,7 @@ test  = false
 
 [dependencies]
 embassy-executor.workspace = true
+embassy-futures.workspace = true
 esp-alloc.workspace = true
 esp-backtrace.workspace = true
 esp-bootloader-esp-idf.workspace = true
