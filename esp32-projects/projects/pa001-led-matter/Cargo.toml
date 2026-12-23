@@ -1,6 +1,9 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+# What plain `cargo build` and the like use. Without this they would build both
+# firmwares together, which turns on both radios in each.
+default-members = ["crates/pa001-led-matter-over-wifi"]
 
 [workspace.package]
 edition      = "2024"

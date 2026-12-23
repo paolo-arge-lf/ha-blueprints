@@ -26,4 +26,3 @@ pa001-matter.workspace = true
 portable-atomic.workspace = true
 rs-matter-embassy = { workspace = true, features = ["embassy-net"] }
 static_cell.workspace = true
-tinyrlibc.workspace = true
