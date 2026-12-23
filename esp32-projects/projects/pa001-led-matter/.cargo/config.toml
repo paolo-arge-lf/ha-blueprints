@@ -5,7 +5,7 @@ include = ["esp-config.toml", { path = "../../../local.toml", optional = true }]
 [target.riscv32imac-unknown-none-elf]
 # The partition table is found from the workspace folder only. Elsewhere this
 # fails, rather than flashing the default table over the saved pairing.
-runner = "espflash flash --monitor --chip esp32c6 --flash-size 8mb --partition-table partitions.csv"
+runner = "espflash flash --monitor --chip esp32c6 --partition-table partitions.csv"
 rustflags = [
   # Required to obtain backtraces from `esp-backtrace`.
   "-C", "force-frame-pointers",

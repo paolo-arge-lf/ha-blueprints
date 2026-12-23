@@ -13,10 +13,15 @@ use rs_matter_embassy::persist::SeqMapKvBlobStore;
 pub fn open<'a>(flash: &'a mut Flash<'static, Blocking>) -> impl KvBlobStore + 'a {
     let mut buffer = [0; PARTITION_TABLE_MAX_LEN];
     let table = read_partition_table(flash, &mut buffer).expect("no partition table");
+    // The name matters: the default table has a partition of the same type in
+    // the same place, but a much smaller one.
     let partition = table
-        .find_partition(PartitionType::Data(DataPartitionSubType::Nvs))
-        .expect("unreadable partition table")
-        .expect("no partition for Matter data");
+        .iter()
+        .find(|partition| {
+            partition.partition_type() == PartitionType::Data(DataPartitionSubType::Nvs)
+                && partition.label_as_str() == "matter_kv"
+        })
+        .expect("no matter_kv partition, flash the board with partitions.csv");
     let size = partition.len();
     let region = partition.as_flash_region(flash).expect("not in flash");
     SeqMapKvBlobStore::new(BlockingAsync::new(region), 0..size)

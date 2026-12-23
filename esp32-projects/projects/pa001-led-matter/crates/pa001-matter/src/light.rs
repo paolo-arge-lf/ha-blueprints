@@ -15,7 +15,8 @@ use rs_matter::dm::clusters::app::level_control::{
 };
 use rs_matter::dm::clusters::app::on_off::{self, EffectVariantEnum, OnOffHandler, OnOffHooks};
 use rs_matter::dm::clusters::decl::{
-    level_control as level_decl, on_off as on_off_decl, scenes_management,
+    color_control as color_decl, level_control as level_decl, on_off as on_off_decl,
+    scenes_management,
 };
 use rs_matter::dm::clusters::desc::{self, ClusterHandler as _};
 use rs_matter::dm::clusters::groups::{self, ClusterHandler as _};
@@ -205,14 +206,68 @@ impl LevelControlHooks for Level {
     }
 }
 
+/// Every way to set a color. The device type requires xy and color temperature,
+/// and Home Assistant's color wheel uses hue and saturation.
+const COLOR_FEATURES: u32 = color_decl::Feature::HUE_AND_SATURATION.bits()
+    | color_decl::Feature::ENHANCED_HUE.bits()
+    | color_decl::Feature::COLOR_LOOP.bits()
+    | color_decl::Feature::XY.bits()
+    | color_decl::Feature::COLOR_TEMPERATURE.bits();
+
 pub struct Color;
 
 impl ColorControlHooks for Color {
-    /// Everything in the cluster: the device type requires xy and color
-    /// temperature, and Home Assistant's color wheel uses hue and saturation.
-    const CLUSTER: Cluster<'static> = color_control::test::TestColorControlDeviceLogic::CLUSTER;
+    const CLUSTER: Cluster<'static> = color_decl::FULL_CLUSTER
+        .with_features(COLOR_FEATURES)
+        .with_attrs(with!(
+            required;
+            color_decl::AttributeId::CurrentHue
+                | color_decl::AttributeId::CurrentSaturation
+                | color_decl::AttributeId::RemainingTime
+                | color_decl::AttributeId::CurrentX
+                | color_decl::AttributeId::CurrentY
+                | color_decl::AttributeId::ColorTemperatureMireds
+                | color_decl::AttributeId::ColorMode
+                | color_decl::AttributeId::Options
+                | color_decl::AttributeId::NumberOfPrimaries
+                | color_decl::AttributeId::EnhancedCurrentHue
+                | color_decl::AttributeId::EnhancedColorMode
+                | color_decl::AttributeId::ColorLoopActive
+                | color_decl::AttributeId::ColorLoopDirection
+                | color_decl::AttributeId::ColorLoopTime
+                | color_decl::AttributeId::ColorLoopStartEnhancedHue
+                | color_decl::AttributeId::ColorLoopStoredEnhancedHue
+                | color_decl::AttributeId::ColorCapabilities
+                | color_decl::AttributeId::ColorTempPhysicalMinMireds
+                | color_decl::AttributeId::ColorTempPhysicalMaxMireds
+                | color_decl::AttributeId::CoupleColorTempToLevelMinMireds
+                | color_decl::AttributeId::StartUpColorTemperatureMireds
+        ))
+        .with_cmds(with!(
+            color_decl::CommandId::MoveToHue
+                | color_decl::CommandId::MoveHue
+                | color_decl::CommandId::StepHue
+                | color_decl::CommandId::MoveToSaturation
+                | color_decl::CommandId::MoveSaturation
+                | color_decl::CommandId::StepSaturation
+                | color_decl::CommandId::MoveToHueAndSaturation
+                | color_decl::CommandId::MoveToColor
+                | color_decl::CommandId::MoveColor
+                | color_decl::CommandId::StepColor
+                | color_decl::CommandId::MoveToColorTemperature
+                | color_decl::CommandId::EnhancedMoveToHue
+                | color_decl::CommandId::EnhancedMoveHue
+                | color_decl::CommandId::EnhancedStepHue
+                | color_decl::CommandId::EnhancedMoveToHueAndSaturation
+                | color_decl::CommandId::ColorLoopSet
+                | color_decl::CommandId::StopMoveStep
+                | color_decl::CommandId::MoveColorTemperature
+                | color_decl::CommandId::StepColorTemperature
+        ));
     const COLOR: Option<SetDeviceColor> = Some(SetDeviceColor::ColorTemperature { mireds: 250 });
-    const COLOR_CAPABILITIES: ColorCapabilitiesBitmap = ColorCapabilitiesBitmap::all();
+    /// Matter uses the same bits for these as for the features.
+    const COLOR_CAPABILITIES: ColorCapabilitiesBitmap =
+        ColorCapabilitiesBitmap::from_bits_truncate(COLOR_FEATURES as u16);
     const COLOR_TEMP_PHYSICAL_MIN_MIREDS: u16 = COLDEST_MIREDS;
     const COLOR_TEMP_PHYSICAL_MAX_MIREDS: u16 = WARMEST_MIREDS;
 
@@ -229,6 +284,12 @@ impl ColorControlHooks for Color {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn announces_the_same_color_features_everywhere() {
+        let capabilities = Color::COLOR_CAPABILITIES.bits();
+        assert_eq!(u32::from(capabilities), Color::CLUSTER.feature_map);
+    }
 
     #[test]
     fn has_every_cluster_an_extended_color_light_must_have() {

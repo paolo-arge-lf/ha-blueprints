@@ -3158,7 +3158,6 @@ dependencies = [
  "portable-atomic",
  "rs-matter-embassy",
  "static_cell",
- "tinyrlibc",
 ]
 
 [[package]]
