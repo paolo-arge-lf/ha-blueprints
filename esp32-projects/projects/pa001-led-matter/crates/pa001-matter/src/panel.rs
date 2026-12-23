@@ -50,6 +50,9 @@ pub(crate) struct Changes {
     pub toggle: Signal<CriticalSectionRawMutex, ()>,
     pub switch_on: Signal<CriticalSectionRawMutex, ()>,
     pub color: Signal<CriticalSectionRawMutex, Color>,
+    /// Stands in for a controller.
+    #[cfg(test)]
+    pub level: Signal<CriticalSectionRawMutex, u8>,
 }
 
 pub struct Panel {
@@ -77,6 +80,8 @@ impl Panel {
                 toggle: Signal::new(),
                 switch_on: Signal::new(),
                 color: Signal::new(),
+                #[cfg(test)]
+                level: Signal::new(),
             },
             request: Signal::new(),
             alive: AtomicBool::new(false),

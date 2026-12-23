@@ -7,6 +7,7 @@
 use core::time::Duration;
 
 use embassy_futures::select::{Either, select};
+use log::info;
 use pa001_core::color::{self, PRESETS};
 use rs_matter::crypto::Rng;
 use rs_matter::dm::clusters::app::color_control::{
@@ -189,12 +190,12 @@ impl OnOffHooks for OnOff<'_> {
     async fn run<F: Fn(on_off::OutOfBandMessage)>(&self, notify: F) {
         let changes = &self.0.changes;
         loop {
-            notify(
-                match select(changes.toggle.wait(), changes.switch_on.wait()).await {
-                    Either::First(()) => on_off::OutOfBandMessage::Toggle,
-                    Either::Second(()) => on_off::OutOfBandMessage::On,
-                },
-            );
+            let message = match select(changes.toggle.wait(), changes.switch_on.wait()).await {
+                Either::First(()) => on_off::OutOfBandMessage::Toggle,
+                Either::Second(()) => on_off::OutOfBandMessage::On,
+            };
+            info!("SW1: {message:?}");
+            notify(message);
         }
     }
 }
@@ -238,6 +239,20 @@ impl LevelControlHooks for Level<'_> {
         self.0.update_light(|light| light.level = level);
         Ok(Some(level))
     }
+
+    #[cfg(test)]
+    async fn run<F: Fn(level_control::OutOfBandMessage)>(&self, notify: F) {
+        loop {
+            let level = self.0.changes.level.wait().await;
+            notify(level_control::OutOfBandMessage::MoveToLevel {
+                with_on_off: true,
+                level,
+                transition_time: None,
+                options_mask: OptionsBitmap::empty(),
+                options_override: OptionsBitmap::empty(),
+            });
+        }
+    }
 }
 
 pub struct Color<'a>(&'a Panel);
@@ -260,6 +275,7 @@ impl ColorControlHooks for Color<'_> {
     async fn run<F: Fn(color_control::OutOfBandMessage)>(&self, notify: F) {
         loop {
             let color = self.0.changes.color.wait().await;
+            info!("SW1: {color:?}");
             notify(color_control::OutOfBandMessage::Update(to_matter(color)));
         }
     }
@@ -459,6 +475,26 @@ mod tests {
         run(&MemKvBlobStore::new(), async |device| {
             assert_eq!(device.panel.light().color, PRESETS[3]);
             assert!(!device.light.on_off.on_off());
+        });
+    }
+
+    #[test]
+    fn brightness_survives_a_power_cut_while_off() {
+        let store = MemKvBlobStore::new();
+        let mut on = None;
+        run(&store, async |device| {
+            device.panel.changes.level.signal(44);
+            Timer::after(TimerDuration::from_millis(500)).await;
+            on = Some(device.panel.light());
+            assert_eq!(on.map(|light| (light.on, light.level)), Some((true, 44)));
+            device.press_once().await;
+            assert!(!device.panel.light().on);
+            Timer::after(TimerDuration::from_millis(3500)).await;
+        });
+        run(&store, async |device| {
+            assert!(!device.panel.light().on);
+            device.press_once().await;
+            assert_eq!(Some(device.panel.light()), on);
         });
     }
 
