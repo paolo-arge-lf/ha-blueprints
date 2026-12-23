@@ -1,0 +1,5 @@
+# Name,     Type, SubType, Offset,   Size
+# Matter pairing and light state. Kept first, so that changing the rest of the
+# table later doesn't move it and lose the pairing.
+matter_kv,  data, nvs,     0x9000,   0x17000
+app,        app,  factory, 0x20000,  0x300000

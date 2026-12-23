@@ -1,0 +1,92 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+edition      = "2024"
+rust-version = "1.100"
+version      = "0.1.0"
+publish      = false
+
+[workspace.dependencies]
+pa001-matter = { path = "crates/pa001-matter" }
+
+# rs-matter-embassy has no usable release yet, so it and what it needs from Git
+# are pinned to commits known to work together. Change them together, using the
+# [patch] section in its examples/esp/Cargo.toml as the guide.
+rs-matter = { version = "0.5", default-features = false, features = [
+  "groups",
+  "log",
+] }
+rs-matter-embassy = { git = "https://github.com/sysgrok/rs-matter-embassy", rev = "51e0281082a577bb782ed8f30cce75c3b50ff35c", default-features = false, features = [
+  "esp",
+  "groups",
+  "log",
+  "rustcrypto",
+  "trouble",
+] }
+
+embassy-embedded-hal = "0.6"
+embassy-executor = "0.10"
+esp-alloc = "0.12"
+esp-backtrace = { version = "0.21", features = [
+  "esp32c6",
+  "log-04",
+  "panic-handler",
+] }
+esp-bootloader-esp-idf = { version = "0.7", features = [
+  "embedded-storage",
+  "esp32c6",
+  "log-04",
+  "unstable-hal",
+] }
+esp-hal = { version = "~1.3.0", features = [
+  "esp32c6",
+  "exception-handler",
+  "log-04",
+  "unstable",
+] }
+esp-log = { version = "0.1", features = ["esp32c6", "log-04"] }
+esp-radio = { version = "1.0.0-rc.0", features = [
+  "ble",
+  "esp32c6",
+  "log-04",
+  "unstable",
+] }
+esp-rtos = { version = "0.5", features = ["embassy", "esp-radio", "esp32c6"] }
+log = "0.4.27"
+openthread-driver-esp = { version = "0.1", features = ["esp32c6"] }
+portable-atomic = { version = "1", features = ["critical-section"] }
+static_cell = "2"
+tinyrlibc = { version = "0.5", default-features = false, features = [
+  "memchr",
+  "strtoul",
+  "utoa",
+] }
+
+[patch.crates-io]
+rs-matter = { git = "https://github.com/project-chip/rs-matter", rev = "a6785099f09055d57bb6185b69c4f67f34b3daf3" }
+
+openthread            = { git = "https://github.com/esp-rs/openthread", rev = "41a8aea07782a2b4817fce037284a984cf510365" }
+openthread-driver     = { git = "https://github.com/esp-rs/openthread", rev = "41a8aea07782a2b4817fce037284a984cf510365" }
+openthread-driver-esp = { git = "https://github.com/esp-rs/openthread", rev = "41a8aea07782a2b4817fce037284a984cf510365" }
+openthread-sys        = { git = "https://github.com/esp-rs/openthread", rev = "41a8aea07782a2b4817fce037284a984cf510365" }
+
+embassy-embedded-hal     = { git = "https://github.com/embassy-rs/embassy", rev = "5d6862bcc2b428c63ebfbea0dd0fc40eff5cf64f" }
+embassy-executor         = { git = "https://github.com/embassy-rs/embassy", rev = "5d6862bcc2b428c63ebfbea0dd0fc40eff5cf64f" }
+embassy-net              = { git = "https://github.com/embassy-rs/embassy", rev = "5d6862bcc2b428c63ebfbea0dd0fc40eff5cf64f" }
+embassy-sync             = { git = "https://github.com/embassy-rs/embassy", rev = "5d6862bcc2b428c63ebfbea0dd0fc40eff5cf64f" }
+embassy-time             = { git = "https://github.com/embassy-rs/embassy", rev = "5d6862bcc2b428c63ebfbea0dd0fc40eff5cf64f" }
+embassy-time-driver      = { git = "https://github.com/embassy-rs/embassy", rev = "5d6862bcc2b428c63ebfbea0dd0fc40eff5cf64f" }
+embassy-time-queue-utils = { git = "https://github.com/embassy-rs/embassy", rev = "5d6862bcc2b428c63ebfbea0dd0fc40eff5cf64f" }
+
+[profile.dev]
+# The default debug profile is too slow and too big for the chip.
+opt-level = "s"
+
+[profile.release]
+codegen-units   = 1
+debug           = 2
+lto             = 'fat'
+opt-level       = 's'
+overflow-checks = false

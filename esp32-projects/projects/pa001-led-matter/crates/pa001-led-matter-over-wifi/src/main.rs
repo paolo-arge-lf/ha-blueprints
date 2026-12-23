@@ -1,0 +1,107 @@
+#![no_std]
+#![no_main]
+#![recursion_limit = "256"]
+
+extern crate alloc;
+
+use core::pin::pin;
+
+use embassy_executor::Spawner;
+use esp_alloc::heap_allocator;
+use esp_backtrace as _;
+use esp_hal::clock::CpuClock;
+use esp_hal::flash::Flash;
+use esp_hal::ram;
+use esp_hal::rng::{Trng, TrngSource};
+use esp_hal::timer::timg::TimerGroup;
+use log::info;
+use pa001_matter::identity::WIFI as IDENTITY;
+use pa001_matter::light::{self, Light, Scenes};
+use pa001_matter::storage;
+use rs_matter_embassy::enet::net::StaticPool;
+use rs_matter_embassy::matter::crypto::{Crypto, default_crypto};
+use rs_matter_embassy::matter::dm::endpoints::ROOT_ENDPOINT_ID;
+use rs_matter_embassy::matter::dm::{Async, EmptyHandler, Node};
+use rs_matter_embassy::matter::utils::init::InitMaybeUninit;
+use rs_matter_embassy::rand::reseeding_csprng;
+use rs_matter_embassy::stack::MatterStack;
+use rs_matter_embassy::stack::wireless::BTP_BUMP_SIZE;
+use rs_matter_embassy::wireless::esp::EspWifiRadio;
+use rs_matter_embassy::wireless::{EmbassyWifi, EmbassyWifiNetwork};
+use static_cell::{ConstStaticCell, StaticCell};
+use tinyrlibc as _;
+
+// Application descriptor required by the ESP-IDF bootloader.
+esp_bootloader_esp_idf::esp_app_desc!();
+
+/// Working memory for the Matter stack's tasks. Too little panics at startup.
+const TASK_MEMORY: usize = 22_000 + BTP_BUMP_SIZE;
+
+/// For the radio, and briefly for certificates.
+const HEAP_SIZE: usize = 100 * 1024;
+/// RAM that only the bootloader used.
+const RECLAIMED: usize = esp_bootloader_esp_idf::RECLAIMED_MEMORY_SIZE;
+
+type Stack = MatterStack<'static, TASK_MEMORY, EmbassyWifiNetwork>;
+
+static STACK: StaticCell<Stack> = StaticCell::new();
+static SCENES: StaticCell<Scenes> = StaticCell::new();
+static PACKETS: ConstStaticCell<StaticPool> = ConstStaticCell::new(StaticPool::new());
+
+const NODE: Node = Node {
+    endpoints: &[Stack::wifi_root_endpoint(), light::ENDPOINT],
+};
+
+#[esp_rtos::main]
+async fn main(_spawner: Spawner) {
+    let peripherals = esp_hal::init(esp_hal::Config::default().with_cpu_clock(CpuClock::max()));
+    esp_log::init_usb!(peripherals);
+    info!("Starting {}", IDENTITY.info.product_name);
+
+    heap_allocator!(size: HEAP_SIZE - RECLAIMED);
+    heap_allocator!(#[ram(reclaimed)] size: RECLAIMED);
+
+    esp_rtos::start(TimerGroup::new(peripherals.TIMG0).timer0);
+
+    let stack = STACK.uninit().init_with(MatterStack::init(
+        &IDENTITY.info,
+        IDENTITY.pairing().into(),
+        IDENTITY.attestation,
+    ));
+
+    let _entropy = TrngSource::new(peripherals.RNG, peripherals.ADC1);
+    let crypto = default_crypto(
+        reseeding_csprng(Trng::try_new().unwrap(), 1000).unwrap(),
+        IDENTITY.private_key,
+    );
+    let mut rand = crypto.weak_rand().unwrap();
+
+    let light = Light::new(SCENES.uninit().init_with(Scenes::init()), &mut rand);
+    let root = EmptyHandler.chain(
+        |endpoint, _| endpoint == ROOT_ENDPOINT_ID,
+        Async(Stack::root_handler(stack.matter(), &(), &mut rand)),
+    );
+    let handler = light.handler(stack.matter(), &mut rand, root);
+
+    let mut flash = Flash::new(peripherals.FLASH, Default::default()).unwrap();
+    let mut store = storage::open(&mut flash);
+    stack.startup(&crypto, &mut store).await.unwrap();
+    let kv = stack.matter().kv(&mut store);
+
+    // Bluetooth, for pairing, runs at the same time as Wi-Fi.
+    pin!(stack.run_wifi(
+        EmbassyWifi::new(
+            EspWifiRadio::new(peripherals.WIFI, peripherals.BT),
+            PACKETS.take(),
+            rand,
+            true, // Use a random Bluetooth address
+            stack,
+        ),
+        &crypto,
+        (NODE, &handler),
+        &kv,
+        (),
+    ))
+    .await
+    .unwrap();
+}
