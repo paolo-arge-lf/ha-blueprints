@@ -1,0 +1,50 @@
+# Commands for the Rust projects. Run them in the container, from this folder or
+# any folder below it. `just` alone lists them.
+
+all := `cd projects && ls */Cargo.toml | xargs -n1 dirname | xargs`
+
+_default:
+    @just --list
+
+# Create a project, for example: just new door-sensor -o embassy
+new name *options:
+    ./scripts/new-project.sh {{name}} {{options}}
+
+# Run every check that GitHub runs, on all projects or the ones named
+check *projects=all:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for project in {{projects}}; do
+        echo "== $project"
+        (
+            cd "projects/$project"
+            set -x
+            cargo fmt --check
+            cargo test-host --locked
+            cargo clippy --locked --lib --tests --target host-tuple -- -D warnings
+            cargo clippy --locked --release -- -D warnings
+            cargo build --locked --release
+        )
+    done
+
+# Test the logic on the computer, for all projects or the ones named
+test *projects=all:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for project in {{projects}}; do
+        echo "== $project"
+        (cd "projects/$project" && cargo test-host)
+    done
+
+# Build a project, replace the program on the board and show its log
+flash project:
+    cd projects/{{project}} && cargo run --release
+
+# Delete build files to free disk space, for all projects or the ones named
+clean *projects=all:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for project in {{projects}}; do
+        echo "== $project"
+        (cd "projects/$project" && cargo clean)
+    done

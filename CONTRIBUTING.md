@@ -29,17 +29,15 @@ For security problems, see [SECURITY.md](SECURITY.md) instead of opening a publi
 
 ## ESP32 project guidelines
 
-GitHub checks every Rust project in `esp32-projects` when a pull request changes
-that folder. Run the same checks first, from the project's folder:
+GitHub checks every Rust project in `esp32-projects/projects` when a pull request
+changes `esp32-projects`. Run the same checks first, in
+[the container](esp32-projects/docs/container-setup.md) from `esp32-projects`:
 
 ```bash
-cargo fmt --check
-cargo test-host --locked
-cargo clippy --locked --lib --tests --target host-tuple -- -D warnings
-cargo clippy --locked --release -- -D warnings
-cargo build --locked --release
+just check
 ```
 
+- Create projects with `just new`, so they pass these checks from the start.
 - Commit `Cargo.lock`. The checks fail if it is missing or out of date.
 - Keep logic that doesn't need the chip in `src/lib.rs`, with tests.
 - The checks can't see the hardware, so say which board you used and what you saw.

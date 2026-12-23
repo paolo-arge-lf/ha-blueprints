@@ -4,9 +4,8 @@ This adds Rust and VS Code to the `esp32` container, ready for several ESP32
 projects. Projects use [esp-hal](https://docs.espressif.com/projects/rust/),
 Espressif's Rust library that runs without an operating system.
 
-**First do steps 1 and 2 of [Linux development setup](linux-setup.md)**: serial
-port access and creating the container. You don't need ESP-IDF for these Rust
-projects.
+**First do [Container setup](container-setup.md).** You don't need ESP-IDF for
+these Rust projects.
 
 Commands are marked **host** or **container**.
 
@@ -86,9 +85,9 @@ It appears as **Visual Studio Code (on esp32)**.
 ## 4. Work on a project
 
 In **Visual Studio Code (on esp32)**, choose **File → Open Folder** and open one
-project folder, such as `esp32-rgb`, not `esp32-projects`. Each project has its
-own chip settings, which VS Code and Cargo read from its folder. Use one window
-per project.
+project folder, such as `projects/esp32-rgb`, not `esp32-projects`. Each project
+has its own chip settings, which VS Code and Cargo read from its folder. Use one
+window per project.
 
 The projects here include these tasks, under **Terminal → Run Task**:
 
@@ -110,39 +109,75 @@ espflash board-info
 
 ## Add a new project (container)
 
-Every project is independent, with its own dependencies and chip, so upgrading
-one can't break another. From `esp32-projects`, run this with your own project
-name:
+From `esp32-projects`, run this with your own project name:
 
 ```bash
-esp-generate --headless -o esp32c6 -o unstable-hal -o log -o esp-backtrace -o vscode my-project
+just new my-project
 ```
 
-Run `esp-generate` alone for a menu, or `esp-generate list-options` to see all
-the options. `unstable-hal` gives access to parts of esp-hal whose API may still
-change, including the one that drives the RGB LED.
+This creates `projects/my-project` with Espressif's generator, then adds what the
+projects here share: tests that run on the computer, the VS Code tasks, local
+settings and a README to fill in. Add the project to the table in
+[the main README](../README.md).
 
-The generated project flashes and logs over the board's `USB` port. Copy these
-changes from `esp32-rgb`. The [GitHub checks](../CONTRIBUTING.md#esp32-project-guidelines)
-need the second one, and find new projects by themselves:
+To include Wi-Fi, add the generator's options:
 
-- **`.vscode` is committed.** Delete the generated `.gitignore`, which excludes
-  it. The one in `esp32-projects` already covers build output.
-- **Logic can be tested on the computer.** Chip-only dependencies are under
-  `cfg(target_os = "none")` in `Cargo.toml`, `build.rs` applies its linker
-  options only to the program, and `test-host` is defined in
-  `.cargo/config.toml`.
+```bash
+just new my-project -o embassy -o alloc -o wifi
+```
 
-For another chip, change `esp32c6` and add its Rust target. The ESP32, ESP32-S2
-and ESP32-S3 need Espressif's own Rust toolchain; see
+`esp-generate list-options` shows them all. Wi-Fi projects use Embassy, which
+runs several tasks at once.
+
+Every project is independent, with its own dependencies, so upgrading one can't
+break another.
+
+`just new` is for the ESP32-C6. For another chip, run `esp-generate` yourself and
+copy the changes that [the script](../scripts/new-project.sh) makes. The ESP32,
+ESP32-S2 and ESP32-S3 also need Espressif's own Rust toolchain; see
 [the Rust on Espressif book](https://docs.espressif.com/projects/rust/book/).
+
+## Commands for all projects (container)
+
+These work from `esp32-projects` or any folder below it:
+
+| Command | What it does |
+| --- | --- |
+| `just check` | Runs the same checks as GitHub. Do this before a pull request. |
+| `just test` | Tests the logic on the computer |
+| `just flash esp32-rgb` | Flashes one project and shows its log |
+| `just clean` | Deletes build files, which can exceed 1 GB per project |
+
+`check`, `test` and `clean` cover every project unless you name some, as in
+`just check esp32-rgb`.
+
+## Wi-Fi passwords and other local settings
+
+Put them in `esp32-projects/local.toml`. Git ignores this file, and every project
+reads it:
+
+```toml
+[env]
+WIFI_SSID = "my-network"
+WIFI_PASSWORD = "my-password"
+```
+
+Read them in Rust with `option_env!("WIFI_SSID")`. Don't use `env!`, because the
+GitHub checks have no `local.toml` and the build would fail.
+
+The values are stored in the compiled program, so anyone who gets that file or
+the board can read them.
+
+You can also set `ESPFLASH_PORT` here to choose a serial port, or `ESP_LOG` to
+change how much is logged.
 
 ## Troubleshooting
 
+For ports, permissions and flashing, see
+[Container setup](container-setup.md#troubleshooting).
+
 | Problem | Try |
 | --- | --- |
-| `Permission denied` when flashing from VS Code | Log out of the desktop and back in after joining `dialout`. Then run `distrobox stop esp32`, which also closes the container's VS Code, and start again. |
-| ``linker `cc` not found`` | Run `sudo apt install build-essential` in the container. |
 | Flashing works but no log appears | Connect the board's `USB` port. These projects log there, not on the `UART` port. |
 | `can't find crate for core` | Check `which cargo`. If it isn't the container's, re-enter with `--clean-path`. |
 | Rust errors throughout a project in VS Code | Open the project's own folder, not its parent. |
@@ -151,7 +186,8 @@ and ESP32-S3 need Espressif's own Rust toolchain; see
 ## Versions tested
 
 December 2026, on Fedora with an Ubuntu 24.04 container: Rust 1.100.1, esp-hal
-1.3.0, esp-generate 2.1.0, espflash 4.7.0 and VS Code 1.151.1.
+1.3.0, esp-generate 2.1.0, espflash 4.7.0, just 1.21.0 and VS Code
+1.151.1.
 
 ## References
 

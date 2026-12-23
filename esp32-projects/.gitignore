@@ -1,3 +1,6 @@
+# Wi-Fi passwords and other local settings
+local.toml
+
 # Rust build output
 target/
 **/*.rs.bk
