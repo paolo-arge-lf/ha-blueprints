@@ -27,9 +27,38 @@ pub enum Action {
     FactoryReset,
 }
 
-#[derive(Debug, Clone, Copy, Default)]
+/// What a long press will do once the button is released.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hold {
+    OpenPairing,
+    FactoryReset,
+}
+
+impl Hold {
+    fn after(held: Duration) -> Option<Self> {
+        if held >= HOLD_TO_RESET {
+            Some(Self::FactoryReset)
+        } else if held >= HOLD_TO_PAIR {
+            Some(Self::OpenPairing)
+        } else {
+            None
+        }
+    }
+}
+
+impl From<Hold> for Action {
+    fn from(hold: Hold) -> Self {
+        match hold {
+            Hold::OpenPairing => Self::OpenPairing,
+            Hold::FactoryReset => Self::FactoryReset,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
 enum State {
-    #[default]
+    /// Pressed since before the start, so nobody knows for how long.
+    Ignored,
     Idle,
     Pressed {
         held: Duration,
@@ -41,7 +70,7 @@ enum State {
     },
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Button {
     down: bool,
     /// How long the samples have differed from `down`.
@@ -50,6 +79,15 @@ pub struct Button {
 }
 
 impl Button {
+    /// `down` is whether the button is pressed now. That press does nothing.
+    pub fn new(down: bool) -> Self {
+        Self {
+            down,
+            differing: None,
+            state: if down { State::Ignored } else { State::Idle },
+        }
+    }
+
     /// Takes one sample, `elapsed` after the previous one. Every action happens
     /// after a release, never during a press.
     pub fn update(&mut self, down: bool, elapsed: Duration) -> Option<Action> {
@@ -58,7 +96,8 @@ impl Button {
 
         let mut action = None;
         self.state = match (self.state, self.down) {
-            (State::Idle, false) => State::Idle,
+            (State::Ignored, true) => State::Ignored,
+            (State::Ignored | State::Idle, false) => State::Idle,
             (State::Idle, true) => State::Pressed {
                 held: Duration::ZERO,
                 second: false,
@@ -68,7 +107,7 @@ impl Button {
                 second,
             },
             (State::Pressed { held, second }, false) => {
-                action = hold_action(held);
+                action = Hold::after(held).map(Action::from);
                 match (held < SHORT, second) {
                     (true, false) => State::Waiting {
                         waited: Duration::ZERO,
@@ -99,9 +138,9 @@ impl Button {
 
     /// What releasing the button now would do, once it has been held for long
     /// enough. The LED shows this.
-    pub fn holding(&self) -> Option<Action> {
+    pub fn holding(&self) -> Option<Hold> {
         match self.state {
-            State::Pressed { held, .. } => hold_action(held),
+            State::Pressed { held, .. } => Hold::after(held),
             _ => None,
         }
     }
@@ -121,16 +160,6 @@ impl Button {
     }
 }
 
-fn hold_action(held: Duration) -> Option<Action> {
-    if held >= HOLD_TO_RESET {
-        Some(Action::FactoryReset)
-    } else if held >= HOLD_TO_PAIR {
-        Some(Action::OpenPairing)
-    } else {
-        None
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::Action::*;
@@ -142,7 +171,7 @@ mod tests {
     /// starting with a press, then leaves it alone for a second. Returns each
     /// action and when it happened.
     fn timeline(presses_and_gaps: &[u64]) -> Vec<(u64, Action)> {
-        let mut button = Button::default();
+        let mut button = Button::new(false);
         let mut now = 0;
         let mut actions = vec![];
         let steps = presses_and_gaps.iter().chain([&1000]);
@@ -223,7 +252,7 @@ mod tests {
 
     #[test]
     fn a_hold_shows_what_its_release_will_do() {
-        let mut button = Button::default();
+        let mut button = Button::new(false);
         let mut shown = vec![(0, None)];
         let mut now = 0;
         while now < 11_000 {
@@ -235,8 +264,8 @@ mod tests {
         }
         let [
             (_, None),
-            (pair, Some(OpenPairing)),
-            (reset, Some(FactoryReset)),
+            (pair, Some(Hold::OpenPairing)),
+            (reset, Some(Hold::FactoryReset)),
         ] = shown[..]
         else {
             panic!("{shown:?}");
@@ -256,8 +285,27 @@ mod tests {
     }
 
     #[test]
+    fn a_press_from_before_the_start_does_nothing() {
+        let sample = Duration::from_millis(SAMPLE_MS);
+        for held in [0, 40, 500, 6000, 11_000] {
+            let mut button = Button::new(true);
+            for i in 0..(held + 1000) / SAMPLE_MS {
+                let down = i < held / SAMPLE_MS;
+                assert_eq!(button.update(down, sample), None, "{held} ms");
+                assert_eq!(button.holding(), None, "{held} ms");
+            }
+
+            // The next press counts.
+            let actions: Vec<_> = (0..200)
+                .filter_map(|i| button.update(i < 25, sample))
+                .collect();
+            assert_eq!(actions, [Toggle], "{held} ms");
+        }
+    }
+
+    #[test]
     fn a_time_jump_cannot_turn_a_press_into_a_hold() {
-        let mut button = Button::default();
+        let mut button = Button::new(false);
         let sample = Duration::from_millis(SAMPLE_MS);
         for _ in 0..25 {
             button.update(true, sample);
