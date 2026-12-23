@@ -15,7 +15,7 @@ It runs from any USB power source; a computer is only needed to flash it.
 
 ## Build and flash
 
-Set up the tools with [Rust and VS Code setup](../rust-setup.md), connect the
+Set up the tools with [Rust and VS Code setup](../../docs/rust-setup.md), connect the
 board's `USB` port, and run this in the container from this folder:
 
 ```bash
