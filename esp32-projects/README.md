@@ -1,9 +1,15 @@
 # ESP32 projects
 
-Projects based on an ESP32-C6-DevKitC-1 style board. Each project gets its own
-folder here.
+Projects based on an ESP32-C6-DevKitC-1 style board.
 
-To build and flash from Linux, follow [Linux development setup](linux-setup.md).
+| Project | What it does | Language |
+| --- | --- | --- |
+| [esp32-rgb](esp32-rgb/) | Fades the built-in RGB LED around the color wheel. SW1 switches between fast and slow. | Rust |
+
+Set up your computer:
+
+1. [Linux development setup](linux-setup.md): serial port access, the Distrobox container, and ESP-IDF for C projects
+2. [Rust and VS Code setup](rust-setup.md): for the Rust projects. It needs only the first two steps of the Linux guide.
 
 ## The board
 
@@ -16,7 +22,7 @@ To build and flash from Linux, follow [Linux development setup](linux-setup.md).
 | `UART` USB-C port | Goes through the CP2102 USB-to-serial chip. Appears on Linux as `/dev/ttyUSB*`. |
 | `USB` USB-C port | Goes straight to the ESP32-C6, for flashing, console and JTAG debugging. Appears on Linux as `/dev/ttyACM*`. |
 | RGB LED | Addressable (WS2812 type), on GPIO8 |
-| Buttons | `RESET` restarts the board. Hold `BOOT` and press `RESET` to enter download mode. |
+| Buttons | `RESET` (SW2) restarts the board. `BOOT` (SW1) is on GPIO9, and programs can use it as a normal button. Hold `BOOT` and press `RESET` to enter download mode. |
 
 The header labels match Espressif's pinout. The photo alone doesn't show who
 made the board, so treat Espressif's schematics as a reference: a compatible
@@ -54,4 +60,5 @@ Software:
 
 - [ESP-IDF programming guide for ESP32-C6](https://docs.espressif.com/projects/esp-idf/en/stable/esp32c6/get-started/index.html)
 - [esptool](https://docs.espressif.com/projects/esptool/en/latest/esp32c6/)
+- [Rust on Espressif](https://docs.espressif.com/projects/rust/), with the book and the esp-hal reference
 - [ESPHome ESP32 platform](https://esphome.io/components/esp32/), for Home Assistant devices. It supports the ESP32-C6 through the ESP-IDF framework.
