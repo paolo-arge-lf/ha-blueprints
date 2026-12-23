@@ -37,6 +37,7 @@ replace() {
 # Let the library's tests build and run on the computer.
 replace src/lib.rs '#![no_std]' '#![cfg_attr(not(test), no_std)]'
 replace build.rs 'cargo:rustc-link-arg=' 'cargo:rustc-link-arg-bins='
+replace build.rs $'fn main() {\n    linker_be_nice();' "$(sed -n '/^fn main() {$/,/^    linker_be_nice();$/p' "$example/build.rs")"
 replace Cargo.toml $'[lib]\nbench = false\ntest  = false' $'[lib]\nbench = false'
 replace Cargo.toml '[dependencies]' \
     $'# Only for the chip, so the library tests also build on the computer.\n[target.\'cfg(target_os = "none")\'.dependencies]'

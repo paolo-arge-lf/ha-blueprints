@@ -96,6 +96,7 @@ The projects here include these tasks, under **Terminal → Run Task**:
 | Build (`Ctrl+Shift+B`) | `cargo build --release` | Compiles for the board |
 | Flash and monitor | `cargo run --release` | Compiles, replaces the program on the board and shows its log. `Ctrl+C` exits. |
 | Test on computer | `cargo test-host` | Runs the tests that don't need the board |
+| Check | `just check <project>` | Runs the same checks as GitHub on this project |
 
 The same commands work in any container terminal, from the project's folder.
 
@@ -150,6 +151,9 @@ These work from `esp32-projects` or any folder below it:
 
 `check`, `test` and `clean` cover every project unless you name some, as in
 `just check esp32-rgb`.
+
+A project made of several packages has its own `justfile` with `check`, `test`,
+`flash` and `clean`, and these commands use it.
 
 ## Wi-Fi passwords and other local settings
 

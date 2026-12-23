@@ -20,6 +20,12 @@
       "command": "cargo test-host",
       "problemMatcher": "$rustc",
       "group": { "kind": "test", "isDefault": true }
+    },
+    {
+      "label": "Check",
+      "type": "shell",
+      "command": "just check ${workspaceFolderBasename}",
+      "problemMatcher": "$rustc"
     }
   ]
 }

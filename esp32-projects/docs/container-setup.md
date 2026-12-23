@@ -39,7 +39,7 @@ id -nG
 ## 2. Create the container (host)
 
 ```bash
-distrobox create --name esp32 --image docker.io/library/ubuntu:24.04 --home "$HOME/distrobox/esp32" --additional-packages "git curl ca-certificates build-essential just"
+distrobox create --name esp32 --image docker.io/library/ubuntu:24.04 --home "$HOME/distrobox/esp32" --additional-packages "git curl ca-certificates gnupg build-essential just"
 ```
 
 `--home` gives the container its own home folder, so the tools don't add files
