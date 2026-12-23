@@ -5,6 +5,9 @@ Espressif's development framework, inside an Ubuntu 24.04
 [Distrobox](https://distrobox.it/) container. Commands are marked **host** or
 **container**.
 
+For the Rust projects, do steps 1 and 2 here, then continue with
+[Rust and VS Code setup](rust-setup.md).
+
 ## Why Distrobox
 
 The compiler, Python packages and other tools stay out of your host system, and
@@ -45,8 +48,11 @@ Go to this `esp32-projects` folder and enter the container. The first start
 takes longer while it installs packages.
 
 ```bash
-distrobox enter esp32
+distrobox enter --clean-path esp32
 ```
+
+`--clean-path` stops the container inheriting your host's `PATH`, which could
+make it run tools from your host instead of its own.
 
 ## 3. Install ESP-IDF (container)
 
