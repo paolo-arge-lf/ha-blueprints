@@ -1,8 +1,10 @@
-# Commands for the Rust projects. Run them in the container, from this folder or
-# any folder below it. `just` alone lists them.
+# Commands for the Rust projects. Run them in the container, from this folder.
+# `just` alone lists them.
 #
 # A project with its own justfile, such as a Cargo workspace, provides its own
-# check, test, flash and clean, and the commands here run those instead.
+# check, test, flash and clean, and the commands here run those instead. Inside
+# that project's folder, `just` finds only those. Inside the other projects, it
+# finds the commands here.
 
 all := `cd projects && ls */Cargo.toml | xargs -n1 dirname | xargs`
 

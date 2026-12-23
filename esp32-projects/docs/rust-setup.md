@@ -140,7 +140,7 @@ ESP32-S2 and ESP32-S3 also need Espressif's own Rust toolchain; see
 
 ## Commands for all projects (container)
 
-These work from `esp32-projects` or any folder below it:
+Run these from `esp32-projects`:
 
 | Command | What it does |
 | --- | --- |
@@ -153,7 +153,9 @@ These work from `esp32-projects` or any folder below it:
 `just check esp32-rgb`.
 
 A project made of several packages has its own `justfile` with `check`, `test`,
-`flash` and `clean`, and these commands use it.
+`flash` and `clean`, and these commands use it. Inside that project's folder,
+`just` finds only the project's own commands. Inside the other projects, it finds
+the ones above.
 
 ## Wi-Fi passwords and other local settings
 
