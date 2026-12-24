@@ -4,11 +4,17 @@
 //! are not certified products. A controller compares the product ID with the
 //! device's certificate, so each product ID needs its own.
 
-use rs_matter::BasicCommData;
+use log::{info, warn};
 use rs_matter::attest::DeviceAttestation;
 use rs_matter::crypto::{CanonPkcPublicKeyRef, CanonPkcSecretKeyRef};
 use rs_matter::dm::clusters::basic_info::BasicInfoConfig;
 use rs_matter::dm::devices::test::{DAC_PRIVKEY, TEST_BASIC_COMM, TEST_DEV_ATT, TEST_DEV_DET};
+use rs_matter::error::Error;
+use rs_matter::persist::{KvBlobStoreAccess, Persist, VENDOR_KEYS_START};
+use rs_matter::{BasicCommData, Matter};
+
+/// Where the version of the firmware that ran last is saved.
+pub(crate) const VERSION_KEY: u16 = VENDOR_KEYS_START + 0x13;
 
 pub struct Identity {
     pub info: BasicInfoConfig<'static>,
@@ -37,6 +43,36 @@ impl Identity {
             discriminator: self.discriminator,
         }
     }
+}
+
+/// Tells controllers when this is not the firmware that ran last, so that they
+/// don't rely on what they remember. It can have other sensors, for example.
+/// Call this once Matter has loaded its settings.
+pub fn note_version(matter: &Matter<'_>, kv: impl KvBlobStoreAccess) {
+    match raise_if_new(matter, kv) {
+        Ok(Some(number)) => info!("Other firmware than before: configuration version {number}"),
+        Ok(None) => {}
+        Err(error) => warn!("Can't save the version: {error:?}"),
+    }
+}
+
+/// Returns the new configuration version if the firmware changed.
+fn raise_if_new(matter: &Matter<'_>, kv: impl KvBlobStoreAccess) -> Result<Option<u32>, Error> {
+    let version = matter.dev_det().sw_ver_str.as_bytes();
+    let mut persist = Persist::new(&kv);
+    if persist.load(VERSION_KEY, |last| Ok::<_, Error>(last == version))? == Some(true) {
+        return Ok(None);
+    }
+
+    // First, so that a power cut in between can't lose the change. No controller
+    // is connected yet, so there is nobody to notify.
+    let number = matter.bump_configuration_version(&kv, &())?;
+    persist.store(VERSION_KEY, |buf| {
+        buf[..version.len()].copy_from_slice(version);
+        Ok::<_, Error>(Some(version.len()))
+    })?;
+    persist.run()?;
+    Ok(Some(number))
 }
 
 /// The MAC address in hex.
@@ -199,6 +235,8 @@ mod tests {
         CanonPkcPublicKey, Crypto, PublicKey as _, SigningSecretKey as _, WeakTestOnlyRand,
         default_crypto,
     };
+    use rs_matter::persist::MemKvBlobStore;
+    use rs_matter::utils::init::InitMaybeUninit;
 
     fn contains(haystack: &[u8], needle: &[u8]) -> bool {
         haystack.windows(needle.len()).any(|part| part == needle)
@@ -256,12 +294,50 @@ mod tests {
         let info = WIFI.info("0123456789AB");
         assert_eq!(info.serial_no, "0123456789AB");
         assert!(info.sw_ver_str.len() <= 64);
+        assert_eq!(
+            info.sw_ver_str.ends_with("+diag"),
+            cfg!(feature = "diagnostics")
+        );
 
         let version = info.sw_ver_str.split('+').next().unwrap();
         let number = version
             .split('.')
             .fold(0, |sum, part| sum * 100 + part.parse::<u32>().unwrap());
         assert_eq!(info.sw_ver, number);
+    }
+
+    #[test]
+    fn other_firmware_raises_the_configuration_version() {
+        let store = MemKvBlobStore::new();
+        // Starts the device and returns what controllers see.
+        let start = |sw_ver_str| {
+            let info = Box::leak(Box::new(BasicInfoConfig {
+                sw_ver_str,
+                ..WIFI.info
+            }));
+            let matter: &Matter = Box::leak(Box::new_uninit()).init_with(Matter::init(
+                info,
+                WIFI.pairing().into(),
+                &TEST_DEV_ATT,
+                0,
+            ));
+            let kv = matter.kv(store.clone());
+            matter.startup(&kv).unwrap();
+            note_version(matter, &kv);
+            matter.with_state(|state| state.basic_info_settings.configuration_version)
+        };
+
+        let first = start("0.1.0+ba528b8");
+        for (version, raised) in [
+            ("0.1.0+ba528b8", 0),
+            ("0.1.0+ba528b8+diag", 1),
+            ("0.1.0+ba528b8+diag", 1),
+            ("0.1.0+ba528b8", 2),
+            ("0.1.0+ba528b8", 2),
+            ("0.2.0+1234567", 3),
+        ] {
+            assert_eq!(start(version), first + raised, "{version}");
+        }
     }
 
     #[test]

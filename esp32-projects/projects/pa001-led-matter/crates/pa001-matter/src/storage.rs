@@ -24,5 +24,8 @@ pub fn open<'a>(flash: &'a mut Flash<'static, Blocking>) -> impl KvBlobStore + '
         .expect("no matter_kv partition, flash the board with partitions.csv");
     let size = partition.len();
     let region = partition.as_flash_region(flash).expect("not in flash");
-    SeqMapKvBlobStore::new(BlockingAsync::new(region), 0..size)
+    let store = SeqMapKvBlobStore::new(BlockingAsync::new(region), 0..size);
+    #[cfg(feature = "diagnostics")]
+    let store = crate::health::CountSaves(store);
+    store
 }

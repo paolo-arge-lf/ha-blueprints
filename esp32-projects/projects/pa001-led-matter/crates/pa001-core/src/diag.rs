@@ -67,15 +67,22 @@ pub struct TemperatureFilter {
 }
 
 impl TemperatureFilter {
-    /// Takes a measurement in 1/100 °C and returns it if it is worth reporting.
-    pub fn update(&mut self, measured: i16) -> Option<i16> {
-        if let Some(reported) = self.reported
-            && measured.abs_diff(reported) < TEMPERATURE_STEP
-        {
-            return None;
+    /// Takes a measurement in 1/100 °C, or `None` without a valid one. Returns
+    /// whether it is worth reporting.
+    pub fn update(&mut self, measured: Option<i16>) -> bool {
+        let is_new = match (self.reported, measured) {
+            (Some(reported), Some(measured)) => measured.abs_diff(reported) >= TEMPERATURE_STEP,
+            (reported, measured) => reported != measured,
+        };
+        if is_new {
+            self.reported = measured;
         }
-        self.reported = Some(measured);
-        Some(measured)
+        is_new
+    }
+
+    /// What was last worth reporting.
+    pub fn last(&self) -> Option<i16> {
+        self.reported
     }
 }
 
@@ -128,7 +135,9 @@ mod tests {
     fn small_temperature_changes_are_not_reported() {
         let mut filter = TemperatureFilter::default();
         let mut reports = |values: &[i16]| -> Vec<i16> {
-            values.iter().filter_map(|&v| filter.update(v)).collect()
+            let mut values = values.to_vec();
+            values.retain(|&v| filter.update(Some(v)));
+            values
         };
         assert_eq!(reports(&[4000, 4049, 3951, 4010]), [4000]);
         // Slow changes add up, as they are compared with the last report.
@@ -136,5 +145,31 @@ mod tests {
         assert_eq!(reports(&[4051, 4050]), [4050]);
         // From one end of the range to the other.
         assert_eq!(reports(&[i16::MIN, i16::MAX]), [i16::MIN, i16::MAX]);
+    }
+
+    #[test]
+    fn the_last_report_stays_until_the_next_one() {
+        let mut filter = TemperatureFilter::default();
+        assert_eq!(filter.last(), None);
+        for (measured, last) in [(4000, 4000), (4049, 4000), (4050, 4050), (4001, 4050)] {
+            filter.update(Some(measured));
+            assert_eq!(filter.last(), Some(last), "{measured}");
+        }
+    }
+
+    #[test]
+    fn losing_and_regaining_the_temperature_is_reported_once() {
+        let mut filter = TemperatureFilter::default();
+        assert!(!filter.update(None));
+        for (measured, is_new) in [
+            (Some(4000), true),
+            (None, true),
+            (None, false),
+            // The same as before, but it wasn't known in between.
+            (Some(4000), true),
+        ] {
+            assert_eq!(filter.update(measured), is_new, "{measured:?}");
+            assert_eq!(filter.last(), measured);
+        }
     }
 }

@@ -93,6 +93,47 @@ digits of its MAC address, such as `esp32-A1B2C3`.
 After a restart, Home Assistant reconnects within a few seconds. After a longer
 power cut it can take about two minutes.
 
+## Diagnostics
+
+Home Assistant's **Download diagnostics**, on the device's page, always includes
+the firmware version, running time, number of restarts, reason for the last one
+and network details, such as the Wi-Fi signal.
+
+To find out more, flash the firmware with diagnostics. It works the same
+otherwise, and keeps the pairing:
+
+```bash
+just flash-diag wifi
+```
+
+```bash
+just flash-diag thread
+```
+
+This adds:
+
+- **The chip's temperature** as a sensor in Home Assistant. It is measured every
+  30 seconds and sent when it changes by 0.5 °C. The chip is warmer than the room.
+  Below -10 °C and above 80 °C, it shows no value.
+- **Memory use** in the downloaded diagnostics.
+- **The board's health** in the log, once a minute, with the Wi-Fi signal or the
+  role in the Thread network.
+- `+diag` at the end of the firmware version.
+
+Except for the temperature, Home Assistant only gets these values when the board
+connects. The log has the current ones:
+
+```text
+Health: up 120 s, boot Unspecified, 24 reboots, 43.1 C, heap 52440 used 49960 free 56072 peak, stack 151412 of 177944 never used, 4 saves, 0 LED errors
+Wi-Fi signal: -44 dBm
+```
+
+Memory is in bytes. `peak` is the most heap used since the start, and `saves` is
+how many values were saved to flash since then. A heap use that keeps growing,
+or a restart that nobody asked for, points to a problem. `boot Unspecified` is
+normal after flashing or opening the log, because the USB port restarts the
+board.
+
 ## Troubleshooting
 
 | Problem | Try |

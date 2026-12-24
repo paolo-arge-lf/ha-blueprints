@@ -5,6 +5,8 @@
 extern crate alloc;
 
 mod hostname;
+#[cfg(feature = "diagnostics")]
+mod signal;
 
 use core::pin::pin;
 
@@ -19,15 +21,20 @@ use esp_hal::rng::{Trng, TrngSource};
 use esp_hal::timer::timg::TimerGroup;
 use log::{error, info, warn};
 use pa001_matter::board::{self, PanelParts};
-use pa001_matter::identity::WIFI as IDENTITY;
+#[cfg(feature = "diagnostics")]
+use pa001_matter::health;
+use pa001_matter::identity::{self, WIFI as IDENTITY};
 use pa001_matter::light::{self, Light, Scenes};
 use pa001_matter::panel::Panel;
 use pa001_matter::storage;
+#[cfg(feature = "diagnostics")]
+use pa001_matter::thermometer::{self, Thermometer};
 use rs_matter_embassy::enet::net::StaticPool;
 use rs_matter_embassy::matter::crypto::{Crypto, default_crypto};
 use rs_matter_embassy::matter::dm::clusters::basic_info::BasicInfoConfig;
 use rs_matter_embassy::matter::dm::endpoints::ROOT_ENDPOINT_ID;
 use rs_matter_embassy::matter::dm::{Async, EmptyHandler, Node};
+use rs_matter_embassy::matter::root_endpoint;
 use rs_matter_embassy::matter::utils::init::InitMaybeUninit;
 use rs_matter_embassy::rand::reseeding_csprng;
 use rs_matter_embassy::stack::MatterStack;
@@ -58,11 +65,22 @@ static SCENES: StaticCell<Scenes> = StaticCell::new();
 static PACKETS: ConstStaticCell<StaticPool> = ConstStaticCell::new(StaticPool::new());
 
 const NODE: Node = Node {
-    endpoints: &[Stack::wifi_root_endpoint(), light::ENDPOINT],
+    endpoints: &[
+        #[cfg(not(feature = "diagnostics"))]
+        root_endpoint!(wifi),
+        #[cfg(feature = "diagnostics")]
+        root_endpoint!(wifi, sw_diag(heap, thread)),
+        light::ENDPOINT,
+        #[cfg(feature = "diagnostics")]
+        thermometer::ENDPOINT,
+    ],
 };
 
 #[esp_rtos::main]
 async fn main(_spawner: Spawner) {
+    #[cfg(feature = "diagnostics")]
+    health::watch_stack();
+
     let peripherals = esp_hal::init(esp_hal::Config::default().with_cpu_clock(CpuClock::max()));
     esp_log::init_usb!(peripherals);
     let info = INFO.init(IDENTITY.info(board::serial_number()));
@@ -101,9 +119,17 @@ async fn main(_spawner: Spawner) {
     let light = Light::new(&PANEL, SCENES.uninit().init_with(Scenes::init()), &mut rand);
     let root = EmptyHandler.chain(
         |endpoint, _| endpoint == ROOT_ENDPOINT_ID,
-        Async(Stack::root_handler(stack.matter(), &(), &mut rand)),
+        Async(Stack::root_handler(
+            stack.matter(),
+            &board::MEMORY,
+            &mut rand,
+        )),
     );
     let handler = light.handler(stack.matter(), &mut rand, root);
+    #[cfg(feature = "diagnostics")]
+    let thermometer = Thermometer::new(&health::TEMPERATURE, &PANEL, &mut rand);
+    #[cfg(feature = "diagnostics")]
+    let handler = thermometer.handler(&mut rand, handler);
 
     let mut flash = Flash::new(peripherals.FLASH, Default::default()).unwrap();
     let mut store = storage::open(&mut flash);
@@ -114,9 +140,12 @@ async fn main(_spawner: Spawner) {
         stack.matter().boot_reason(),
         stack.matter().reboot_count()
     );
+    #[cfg(feature = "diagnostics")]
+    _spawner.spawn(health::run(stack.matter(), &PANEL, peripherals.TSENS).unwrap());
 
     {
         let kv = stack.matter().kv(&mut store);
+        identity::note_version(stack.matter(), &kv);
 
         // Bluetooth, for pairing, runs at the same time as Wi-Fi.
         let matter = pin!(stack.run_wifi(

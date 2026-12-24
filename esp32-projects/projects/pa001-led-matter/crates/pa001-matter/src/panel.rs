@@ -3,7 +3,7 @@
 //! The LED and SW1 run in an interrupt, so they never wait for Matter. This is
 //! everything that the two sides tell each other.
 
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use core::time::Duration;
 
 use embassy_futures::select::{Either, select};
@@ -16,8 +16,11 @@ use pa001_core::gesture::{Action, Button};
 use pa001_core::overlay::Signals;
 use rs_matter::Matter;
 use rs_matter::crypto::Crypto;
+use rs_matter::dm::EndptId;
 use rs_matter::persist::{KvBlobStoreAccess, Persist, REBOOT_COUNT_KEY};
 use rs_matter::utils::timers::{Duration as TimerDuration, Instant, Timer};
+
+use crate::identity::VERSION_KEY;
 
 /// How long SW1 opens pairing for. This is the shortest time Matter allows.
 const PAIRING_SECS: u16 = 3 * 60;
@@ -35,8 +38,9 @@ const SAVE_INTERVAL: TimerDuration = TimerDuration::from_secs(60 * 60);
 #[derive(Debug, Clone, Copy)]
 struct State {
     light: Light,
-    /// Time left to identify the light.
-    identify: Duration,
+    /// Time left to identify the device, by the endpoint that was asked to. The
+    /// root endpoint can't be asked.
+    identify: [Duration; 3],
     pairing_open: bool,
 }
 
@@ -80,6 +84,7 @@ pub struct Panel {
     pub(crate) changes: Changes,
     request: Signal<CriticalSectionRawMutex, Request>,
     alive: AtomicBool,
+    led_errors: AtomicU32,
 }
 
 impl Panel {
@@ -93,7 +98,7 @@ impl Panel {
                     level: 254,
                     color: PRESETS[3],
                 },
-                identify: Duration::ZERO,
+                identify: [Duration::ZERO; 3],
                 pairing_open: false,
             }),
             changes: Changes {
@@ -104,6 +109,7 @@ impl Panel {
             },
             request: Signal::new(),
             alive: AtomicBool::new(false),
+            led_errors: AtomicU32::new(0),
         }
     }
 
@@ -115,13 +121,22 @@ impl Panel {
         self.update(|state| change(&mut state.light));
     }
 
-    pub(crate) fn identify_for(&self, time: Duration) {
-        self.update(|state| state.identify = time);
+    pub(crate) fn identify_for(&self, endpoint: EndptId, time: Duration) {
+        self.update(|state| state.identify[usize::from(endpoint)] = time);
     }
 
     /// Whether [`Panel::serve`] has run since the last call.
     pub fn take_alive(&self) -> bool {
         self.alive.swap(false, Ordering::Relaxed)
+    }
+
+    pub fn count_led_error(&self) {
+        self.led_errors.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// How often updating the LED failed.
+    pub fn led_errors(&self) -> u32 {
+        self.led_errors.load(Ordering::Relaxed)
     }
 
     /// Does what holding SW1 asks for, and saves the number of restarts and the
@@ -139,8 +154,10 @@ impl Panel {
             match select(self.request.wait(), Timer::after(CHECK_INTERVAL)).await {
                 Either::First(Request::FactoryReset) => {
                     // `rs-matter` forgets everything else in a factory reset.
-                    if let Err(error) = Persist::new(&kv).remove(REBOOT_COUNT_KEY) {
-                        warn!("Can't forget the restarts: {error:?}");
+                    for key in [REBOOT_COUNT_KEY, VERSION_KEY] {
+                        if let Err(error) = Persist::new(&kv).remove(key) {
+                            warn!("Can't forget {key:#x}: {error:?}");
+                        }
                     }
                     return;
                 }
@@ -214,12 +231,14 @@ impl<'a> Controls<'a> {
         if let Some(action) = self.button.update(pressed, elapsed) {
             self.act(action);
         }
-        let state = self
-            .panel
-            .update(|state| state.identify = state.identify.saturating_sub(elapsed));
+        let state = self.panel.update(|state| {
+            for left in &mut state.identify {
+                *left = left.saturating_sub(elapsed);
+            }
+        });
         let signals = Signals {
             holding: self.button.holding(),
-            identifying: !state.identify.is_zero(),
+            identifying: state.identify.iter().any(|left| !left.is_zero()),
             pairing_open: state.pairing_open,
         };
 
