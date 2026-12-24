@@ -160,8 +160,11 @@ async fn main(_spawner: Spawner) {
         #[cfg(feature = "diagnostics")]
         let user_task = role::LogRole;
 
-        // Bluetooth, for pairing, stops before Thread starts.
-        let matter = pin!(stack.run_thread_no_coex(
+        // Bluetooth, for pairing, runs at the same time as Thread. With
+        // `run_thread_no_coex`, opening pairing on a paired light tries to connect
+        // to Thread in an endless loop, until the watchdog restarts the board
+        // (project-chip/rs-matter#731).
+        let matter = pin!(stack.run_thread(
             EmbassyThread::new(
                 EspThreadRadio::new(peripherals.IEEE802154, peripherals.BT),
                 crypto.rand().unwrap(),

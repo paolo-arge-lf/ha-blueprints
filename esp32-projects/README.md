@@ -3,7 +3,7 @@
 | Project | What it does | Board | Built with |
 | --- | --- | --- | --- |
 | [esp32-rgb](projects/esp32-rgb/) | Fades the built-in RGB LED around the color wheel. SW1 switches between fast and slow. | [ESP32-C6-DevKitC-1](docs/boards/esp32-c6-devkitc-1.md) | Rust, esp-hal |
-| [pa001-led-matter](projects/pa001-led-matter/) | The built-in RGB LED as a Matter light for Home Assistant, over Wi-Fi or Thread. Work in progress. | [ESP32-C6-DevKitC-1](docs/boards/esp32-c6-devkitc-1.md) | Rust, esp-hal, rs-matter |
+| [pa001-led-matter](projects/pa001-led-matter/) | The built-in RGB LED as a Matter light for Home Assistant, over Wi-Fi or Thread. | [ESP32-C6-DevKitC-1](docs/boards/esp32-c6-devkitc-1.md) | Rust, esp-hal, rs-matter |
 
 ## Get started
 
