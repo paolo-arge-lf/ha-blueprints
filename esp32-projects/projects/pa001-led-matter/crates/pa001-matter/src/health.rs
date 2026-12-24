@@ -44,7 +44,7 @@ pub async fn run(matter: &'static Matter<'static>, panel: &'static Panel, tsens:
             info!(
                 "Health: up {} s, boot {:?}, {} reboots, {:.1} C, \
                  heap {} used {} free {} peak, stack {} of {} never used, \
-                 {} flash writes, {} LED errors",
+                 {} saves, {} LED errors",
                 Instant::now().as_secs(),
                 matter.boot_reason(),
                 matter.reboot_count(),
@@ -54,7 +54,7 @@ pub async fn run(matter: &'static Matter<'static>, panel: &'static Panel, tsens:
                 EspHeap.used_max().unwrap_or(0),
                 MAIN_STACK.free_minimum().unwrap_or(0),
                 MAIN_STACK.size(),
-                FLASH_WRITES.load(Ordering::Relaxed),
+                SAVES.load(Ordering::Relaxed),
                 panel.led_errors(),
             );
         }
@@ -62,23 +62,24 @@ pub async fn run(matter: &'static Matter<'static>, panel: &'static Panel, tsens:
     }
 }
 
-static FLASH_WRITES: AtomicU32 = AtomicU32::new(0);
+static SAVES: AtomicU32 = AtomicU32::new(0);
 
-/// Counts the changes to a store, because each one wears out the flash a little.
-pub struct CountWrites<S>(pub S);
+/// Counts the values that were saved, because each one wears out the flash a
+/// little. Removed values aren't counted.
+pub struct CountSaves<S>(pub S);
 
-impl<S: KvBlobStore> KvBlobStore for CountWrites<S> {
+impl<S: KvBlobStore> KvBlobStore for CountSaves<S> {
     fn load<'a>(&mut self, key: u16, buf: &'a mut [u8]) -> Result<Option<&'a [u8]>, PersistError> {
         self.0.load(key, buf)
     }
 
     fn store(&mut self, key: u16, data: &[u8], buf: &mut [u8]) -> Result<(), PersistError> {
-        FLASH_WRITES.fetch_add(1, Ordering::Relaxed);
-        self.0.store(key, data, buf)
+        self.0.store(key, data, buf)?;
+        SAVES.fetch_add(1, Ordering::Relaxed);
+        Ok(())
     }
 
     fn remove(&mut self, key: u16, buf: &mut [u8]) -> Result<(), PersistError> {
-        // Not counted, because most of these are for keys that were never saved.
         self.0.remove(key, buf)
     }
 }

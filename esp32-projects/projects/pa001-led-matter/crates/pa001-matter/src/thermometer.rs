@@ -25,7 +25,7 @@ use crate::panel::Panel;
 
 pub const ENDPOINT_ID: EndptId = 2;
 
-/// What the chip can measure, in 1/100 °C.
+/// What the chip can measure, in 1/100 °C. Matter allows no values outside this.
 const COLDEST: i16 = -1000;
 const HOTTEST: i16 = 8000;
 
@@ -55,7 +55,10 @@ impl<'a> Thermometer<'a> {
             dataver: Dataver::new_rand(&mut rand),
             measurement,
             filter: RefCell::default(),
-            identify: IdentifyHandler::new_with(Dataver::new_rand(&mut rand), Identify(panel)),
+            identify: IdentifyHandler::new_with(
+                Dataver::new_rand(&mut rand),
+                Identify::new(panel, ENDPOINT_ID),
+            ),
         }
     }
 
@@ -99,7 +102,8 @@ impl ClusterHandler for Thermometer<'_> {
     async fn run(&self, ctx: impl HandlerContext) -> Result<(), Error> {
         loop {
             let measured = self.measurement.wait().await;
-            if self.filter.borrow_mut().update(measured).is_some() {
+            let valid = (COLDEST..=HOTTEST).contains(&measured).then_some(measured);
+            if self.filter.borrow_mut().update(valid) {
                 let attribute = AttributeId::MeasuredValue as _;
                 ctx.notify_attr_changed(ENDPOINT_ID, Self::CLUSTER.id, attribute);
             }
@@ -173,17 +177,26 @@ mod tests {
         run(async |thermometer, measurement| {
             assert_eq!(thermometer.reported(), None);
             for (measured, reported, is_new) in [
-                (4000, 4000, true),
-                (4049, 4000, false),
-                (4050, 4050, true),
-                (4050, 4050, false),
-                (-250, -250, true),
+                (4000, Some(4000), true),
+                (4049, Some(4000), false),
+                (4050, Some(4050), true),
+                (4050, Some(4050), false),
+                (-250, Some(-250), true),
+                // The ends of the range, and just outside.
+                (8000, Some(8000), true),
+                (8001, None, true),
+                (8100, None, false),
+                (8000, Some(8000), true),
+                (-1000, Some(-1000), true),
+                (-1001, None, true),
+                (i16::MIN, None, false),
+                (-1000, Some(-1000), true),
             ] {
                 // Matter sends a report when this version changes.
                 let version = thermometer.dataver();
                 measurement.signal(measured);
                 Timer::after(Duration::from_millis(20)).await;
-                assert_eq!(thermometer.reported(), Some(reported), "{measured}");
+                assert_eq!(thermometer.reported(), reported, "{measured}");
                 assert_eq!(thermometer.dataver() != version, is_new, "{measured}");
             }
         });

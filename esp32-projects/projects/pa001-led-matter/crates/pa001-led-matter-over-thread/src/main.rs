@@ -22,7 +22,7 @@ use log::{error, info, warn};
 use pa001_matter::board::{self, PanelParts};
 #[cfg(feature = "diagnostics")]
 use pa001_matter::health;
-use pa001_matter::identity::THREAD as IDENTITY;
+use pa001_matter::identity::{self, THREAD as IDENTITY};
 use pa001_matter::light::{self, Light, Scenes};
 use pa001_matter::panel::Panel;
 use pa001_matter::storage;
@@ -68,7 +68,7 @@ const NODE: Node = Node {
         #[cfg(feature = "diagnostics")]
         root_endpoint!(
             thread,
-            sw_diag(heap, watermarks, thread),
+            sw_diag(heap, thread),
             thread_diag(mle_counts, mac_counts)
         ),
         light::ENDPOINT,
@@ -154,6 +154,7 @@ async fn main(_spawner: Spawner) {
 
     {
         let kv = stack.matter().kv(&mut store);
+        identity::note_version(stack.matter(), &kv);
         #[cfg(not(feature = "diagnostics"))]
         let user_task = ();
         #[cfg(feature = "diagnostics")]

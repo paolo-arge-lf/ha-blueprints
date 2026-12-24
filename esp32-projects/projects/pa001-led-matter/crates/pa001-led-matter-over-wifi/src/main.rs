@@ -23,7 +23,7 @@ use log::{error, info, warn};
 use pa001_matter::board::{self, PanelParts};
 #[cfg(feature = "diagnostics")]
 use pa001_matter::health;
-use pa001_matter::identity::WIFI as IDENTITY;
+use pa001_matter::identity::{self, WIFI as IDENTITY};
 use pa001_matter::light::{self, Light, Scenes};
 use pa001_matter::panel::Panel;
 use pa001_matter::storage;
@@ -69,7 +69,7 @@ const NODE: Node = Node {
         #[cfg(not(feature = "diagnostics"))]
         root_endpoint!(wifi),
         #[cfg(feature = "diagnostics")]
-        root_endpoint!(wifi, sw_diag(heap, watermarks, thread)),
+        root_endpoint!(wifi, sw_diag(heap, thread)),
         light::ENDPOINT,
         #[cfg(feature = "diagnostics")]
         thermometer::ENDPOINT,
@@ -145,6 +145,7 @@ async fn main(_spawner: Spawner) {
 
     {
         let kv = stack.matter().kv(&mut store);
+        identity::note_version(stack.matter(), &kv);
 
         // Bluetooth, for pairing, runs at the same time as Wi-Fi.
         let matter = pin!(stack.run_wifi(

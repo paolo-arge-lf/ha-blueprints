@@ -96,7 +96,10 @@ impl<'a> Light<'a> {
                 Color(panel),
             )
             .with_scene_invalidator(scenes),
-            identify: IdentifyHandler::new_with(Dataver::new_rand(&mut rand), Identify(panel)),
+            identify: IdentifyHandler::new_with(
+                Dataver::new_rand(&mut rand),
+                Identify::new(panel, ENDPOINT_ID),
+            ),
             scenes,
         }
     }
@@ -364,8 +367,17 @@ const fn from_matter(color: SetDeviceColor) -> color::Color {
     }
 }
 
-/// Blinks the LED, whichever endpoint is asked to identify itself.
-pub struct Identify<'a>(pub(crate) &'a Panel);
+/// Blinks the LED while any endpoint is asked to identify itself.
+pub struct Identify<'a> {
+    panel: &'a Panel,
+    endpoint: EndptId,
+}
+
+impl<'a> Identify<'a> {
+    pub fn new(panel: &'a Panel, endpoint: EndptId) -> Self {
+        Self { panel, endpoint }
+    }
+}
 
 impl IdentifyHooks for Identify<'_> {
     fn identify_type(&self) -> IdentifyTypeEnum {
@@ -373,7 +385,7 @@ impl IdentifyHooks for Identify<'_> {
     }
 
     fn identify(&self, action: IdentifyAction) {
-        self.0.identify_for(match action {
+        let time = match action {
             IdentifyAction::Time(seconds) => Duration::from_secs(seconds.into()),
             IdentifyAction::Effect(
                 EffectIdentifierEnum::StopEffect | EffectIdentifierEnum::FinishEffect,
@@ -381,7 +393,8 @@ impl IdentifyHooks for Identify<'_> {
             )
             | IdentifyAction::Cancel => Duration::ZERO,
             IdentifyAction::Effect(..) => EFFECT_TIME,
-        });
+        };
+        self.panel.identify_for(self.endpoint, time);
     }
 }
 
@@ -401,7 +414,7 @@ mod tests {
     use rs_matter::utils::init::InitMaybeUninit;
     use rs_matter::utils::timers::{Duration as TimerDuration, Timer};
 
-    use crate::identity::WIFI;
+    use crate::identity::{VERSION_KEY, WIFI, note_version};
     use crate::panel::Controls;
 
     const DARK: Rgb = Rgb { r: 0, g: 0, b: 0 };
@@ -480,6 +493,7 @@ mod tests {
         ));
         let kv = matter.kv(store.clone());
         matter.startup(&kv).unwrap();
+        note_version(matter, &kv);
 
         let crypto = default_crypto(WeakTestOnlyRand::new_default(), DAC_PRIVKEY);
         let buffers =
@@ -614,7 +628,7 @@ mod tests {
             Timer::after(TimerDuration::from_millis(3500)).await;
             let kv = device.matter.kv(store.clone());
             Persist::new(kv).store_tlv(SCENES_KEY, 1u8).unwrap();
-            for key in [ON_OFF_KEY, LEVEL_KEY, COLOR_KEY] {
+            for key in [ON_OFF_KEY, LEVEL_KEY, COLOR_KEY, VERSION_KEY] {
                 assert!(store.contains_key(key), "{key:#x}");
             }
 
@@ -737,15 +751,24 @@ mod tests {
                 let starts = |w: &&[Rgb]| w[0] == DARK && w[1] != DARK;
                 shown.windows(2).filter(starts).count()
             };
-            Identify(device.panel).identify(IdentifyAction::Time(5));
+            let identify = Identify::new(device.panel, ENDPOINT_ID);
+            identify.identify(IdentifyAction::Time(5));
             let shown = device.sw1(false, Duration::from_secs(8)).await;
             assert!((4..=6).contains(&blinks(&shown)), "{}", blinks(&shown));
             assert_eq!(shown.last(), Some(&DARK));
 
-            Identify(device.panel).identify(IdentifyAction::Time(60));
-            Identify(device.panel).identify(IdentifyAction::Cancel);
+            identify.identify(IdentifyAction::Time(60));
+            identify.identify(IdentifyAction::Cancel);
             let shown = device.sw1(false, Duration::from_secs(3)).await;
             assert_eq!(blinks(&shown), 0);
+
+            // Another endpoint neither stops this one nor cuts it short.
+            let other = Identify::new(device.panel, ENDPOINT_ID + 1);
+            identify.identify(IdentifyAction::Time(5));
+            other.identify(IdentifyAction::Time(1));
+            other.identify(IdentifyAction::Cancel);
+            let shown = device.sw1(false, Duration::from_secs(8)).await;
+            assert!((4..=6).contains(&blinks(&shown)), "{}", blinks(&shown));
         });
     }
 

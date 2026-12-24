@@ -26,6 +26,6 @@ pub fn open<'a>(flash: &'a mut Flash<'static, Blocking>) -> impl KvBlobStore + '
     let region = partition.as_flash_region(flash).expect("not in flash");
     let store = SeqMapKvBlobStore::new(BlockingAsync::new(region), 0..size);
     #[cfg(feature = "diagnostics")]
-    let store = crate::health::CountWrites(store);
+    let store = crate::health::CountSaves(store);
     store
 }
