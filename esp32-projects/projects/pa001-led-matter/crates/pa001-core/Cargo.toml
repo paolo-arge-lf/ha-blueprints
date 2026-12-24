@@ -1,0 +1,9 @@
+[package]
+name = "pa001-core"
+edition.workspace      = true
+publish.workspace      = true
+rust-version.workspace = true
+version.workspace      = true
+
+[lib]
+bench = false

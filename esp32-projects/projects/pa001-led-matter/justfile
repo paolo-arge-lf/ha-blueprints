@@ -15,8 +15,9 @@ check:
     #!/usr/bin/env bash
     set -euxo pipefail
     cargo fmt --all --check
-    cargo test --locked -p pa001-matter --target host-tuple
-    cargo clippy --locked -p pa001-matter --all-targets --target host-tuple -- -D warnings
+    cargo test --locked -p pa001-core -p pa001-matter --target host-tuple
+    cargo clippy --locked -p pa001-core -p pa001-matter --all-targets --target host-tuple -- -D warnings
+    cargo clippy --locked --release -p pa001-core -- -D warnings
     for firmware in {{firmwares}}; do
         cargo clippy --locked --release -p {{package}}$firmware -- -D warnings
         cargo build --locked --release -p {{package}}$firmware
@@ -24,7 +25,7 @@ check:
 
 # Test the logic on the computer
 test:
-    cargo test -p pa001-matter --target host-tuple
+    cargo test -p pa001-core -p pa001-matter --target host-tuple
 
 # Build a firmware: wifi or thread
 build firmware *options:
