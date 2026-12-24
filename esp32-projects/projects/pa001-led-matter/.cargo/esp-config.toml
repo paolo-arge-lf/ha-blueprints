@@ -1,5 +1,7 @@
 # Keep user/runtime configuration values in this file.
 [env]
 # `rs_matter_embassy::ot` would log the Thread network's secret key when it
-# connects. Keep it at `warn` when changing this.
+# connects. Keep it at `warn`, also when setting `ESP_LOG` in `local.toml`, which
+# replaces this value. At `debug`, rs-matter logs the key and the Wi-Fi password
+# while pairing, so don't share those logs.
 ESP_LOG="info,rs_matter_embassy::ot=warn"
