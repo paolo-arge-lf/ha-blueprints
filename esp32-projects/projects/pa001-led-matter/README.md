@@ -27,10 +27,6 @@ the `BOOT` button, works without a network too, and Home Assistant follows it:
 Letting go between 0.8 and 5 seconds does nothing. The LED also pulses cyan while
 pairing is open, and blinks when Home Assistant identifies the device.
 
-With the Thread firmware, opening pairing with SW1 takes the light off the network
-until pairing closes, because the radio switches to Bluetooth. Sharing the light
-from Home Assistant instead keeps it connected.
-
 The light comes back as it was after a power cut. The LED is limited to a quarter
 of its power, because it is uncomfortable to look at above that.
 
