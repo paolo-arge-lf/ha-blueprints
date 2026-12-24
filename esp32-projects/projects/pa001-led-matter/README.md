@@ -9,9 +9,6 @@ firmwares with the same features:
 | `wifi` | Wi-Fi | `0x8001` |
 | `thread` | Thread, through a border router | `0x8002` |
 
-> [!NOTE]
-> **Work in progress.** The Thread firmware builds, but hasn't run on a board.
-
 ## Use
 
 Home Assistant controls the power, brightness, color and white temperature. SW1,
