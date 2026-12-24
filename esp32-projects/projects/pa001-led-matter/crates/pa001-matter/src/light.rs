@@ -6,7 +6,6 @@
 
 use core::time::Duration;
 
-use embassy_futures::select::{Either, select};
 use log::info;
 use pa001_core::color::{self, PRESETS};
 use rs_matter::crypto::Rng;
@@ -32,7 +31,7 @@ use rs_matter::dm::{Async, AsyncHandler, Cluster, Dataver, Endpoint, EndptId};
 use rs_matter::persist::VENDOR_KEYS_START;
 use rs_matter::{Matter, clusters, devices, with};
 
-use crate::panel::Panel;
+use crate::panel::{Panel, Power};
 
 pub const ENDPOINT_ID: EndptId = 1;
 
@@ -189,14 +188,14 @@ impl OnOffHooks for OnOff<'_> {
     async fn handle_off_with_effect(&self, _effect: EffectVariantEnum) {}
 
     async fn run<F: Fn(on_off::OutOfBandMessage)>(&self, notify: F) {
-        let changes = &self.0.changes;
         loop {
-            let message = match select(changes.toggle.wait(), changes.switch_on.wait()).await {
-                Either::First(()) => on_off::OutOfBandMessage::Toggle,
-                Either::Second(()) => on_off::OutOfBandMessage::On,
-            };
-            info!("SW1: {message:?}");
-            notify(message);
+            let change = self.0.changes.power.wait().await;
+            info!("SW1: {change:?}");
+            notify(match change {
+                Power::On => on_off::OutOfBandMessage::On,
+                Power::Off => on_off::OutOfBandMessage::Off,
+                Power::Toggle => on_off::OutOfBandMessage::Toggle,
+            });
         }
     }
 }
@@ -329,9 +328,13 @@ impl ColorControlHooks for Color<'_> {
 
     async fn run<F: Fn(color_control::OutOfBandMessage)>(&self, notify: F) {
         loop {
-            let color = self.0.changes.color.wait().await;
+            let presets = self.0.changes.color.wait().await;
+            let now = self.0.light().color;
+            let color = (0..presets).fold(now, |color, _| color.next_preset());
             info!("SW1: {color:?}");
             notify(color_control::OutOfBandMessage::Update(to_matter(color)));
+            // Unlike for the power, Matter leaves the LED to us here.
+            self.0.update_light(|light| light.color = color);
         }
     }
 }
@@ -386,12 +389,13 @@ mod tests {
     use super::*;
 
     use embassy_futures::block_on;
+    use embassy_futures::select::{Either, select};
     use pa001_core::color::Rgb;
     use rs_matter::crypto::{Crypto, WeakTestOnlyRand, default_crypto};
     use rs_matter::dm::devices::test::{DAC_PRIVKEY, TEST_DEV_ATT, TEST_DEV_DET};
     use rs_matter::dm::{EmptyHandler, Node};
     use rs_matter::im::{InteractionModel, InteractionModelState};
-    use rs_matter::persist::MemKvBlobStore;
+    use rs_matter::persist::{MemKvBlobStore, Persist, REBOOT_COUNT_KEY, SCENES_KEY};
     use rs_matter::transport::MatterBuffers;
     use rs_matter::utils::init::InitMaybeUninit;
     use rs_matter::utils::timers::{Duration as TimerDuration, Timer};
@@ -411,17 +415,31 @@ mod tests {
     }
 
     impl Device<'_> {
-        /// Presses or releases SW1 for some simulated time, then gives Matter
-        /// time to react. Returns what the LED showed.
-        async fn sw1(&mut self, pressed: bool, time: Duration) -> Vec<Rgb> {
+        /// Presses or releases SW1 for some simulated time, while Matter is busy
+        /// with something else. Returns what the LED showed.
+        fn sw1_while_busy(&mut self, pressed: bool, time: Duration) -> Vec<Rgb> {
             let sample = Duration::from_millis(4);
-            let mut shown = vec![];
-            for _ in 0..time.as_millis() / sample.as_millis() {
-                self.uptime += sample;
-                shown.push(self.controls.step(pressed, sample, self.uptime));
-            }
+            (0..time.as_millis() / sample.as_millis())
+                .map(|_| {
+                    self.uptime += sample;
+                    self.controls.step(pressed, sample, self.uptime)
+                })
+                .collect()
+        }
+
+        /// The same, then gives Matter time to react.
+        async fn sw1(&mut self, pressed: bool, time: Duration) -> Vec<Rgb> {
+            let shown = self.sw1_while_busy(pressed, time);
             Timer::after(TimerDuration::from_millis(20)).await;
             shown
+        }
+
+        fn press_while_busy(&mut self, times: usize) {
+            for _ in 0..times {
+                self.sw1_while_busy(true, Duration::from_millis(100));
+                self.sw1_while_busy(false, Duration::from_millis(100));
+            }
+            self.sw1_while_busy(false, Duration::from_millis(400));
         }
 
         async fn press_once(&mut self) {
@@ -442,6 +460,17 @@ mod tests {
 
     /// Starts the device with what `store` holds and runs `script` on it.
     fn run(store: &MemKvBlobStore, script: impl AsyncFnOnce(&mut Device)) {
+        run_all(store, |_| {}, script, false);
+    }
+
+    /// Runs `early` before Matter loads the last state, then `script`, and then
+    /// does a factory reset if `reset` is set.
+    fn run_all(
+        store: &MemKvBlobStore,
+        early: impl FnOnce(&mut Device),
+        script: impl AsyncFnOnce(&mut Device),
+        reset: bool,
+    ) {
         let matter: &Matter = Box::leak(Box::new_uninit()).init_with(Matter::init(
             &TEST_DEV_DET,
             WIFI.pairing().into(),
@@ -469,7 +498,6 @@ mod tests {
         let model = InteractionModel::new(matter, &crypto, buffers, (node, &handler), &kv, state);
 
         block_on(async {
-            model.startup().await.unwrap();
             let mut device = Device {
                 matter,
                 panel,
@@ -477,6 +505,8 @@ mod tests {
                 controls: Controls::new(panel, false),
                 uptime: Duration::ZERO,
             };
+            early(&mut device);
+            model.startup().await.unwrap();
             let script = async {
                 Timer::after(TimerDuration::from_millis(20)).await;
                 script(&mut device).await;
@@ -484,6 +514,10 @@ mod tests {
             match select(model.run(), script).await {
                 Either::First(result) => panic!("Matter stopped: {result:?}"),
                 Either::Second(()) => {}
+            }
+            if reset {
+                matter.factory_reset(&kv).unwrap();
+                model.factory_reset().await.unwrap();
             }
         });
     }
@@ -514,6 +548,91 @@ mod tests {
 
             device.press_once().await;
             assert!(device.light.on_off.on_off());
+        });
+    }
+
+    #[test]
+    fn presses_count_while_matter_is_busy() {
+        run(&MemKvBlobStore::new(), async |device| {
+            for (presses, on, color) in [
+                (&[2, 1][..], false, PRESETS[0]),
+                (&[1, 2], true, PRESETS[1]),
+                (&[1, 2], true, PRESETS[2]),
+                (&[1, 1], true, PRESETS[2]),
+                (&[1, 1, 1], false, PRESETS[2]),
+                (&[2, 1, 1], true, PRESETS[3]),
+                (&[2, 2, 1, 1, 1], false, PRESETS[1]),
+            ] {
+                for &times in presses {
+                    device.press_while_busy(times);
+                }
+                Timer::after(TimerDuration::from_millis(20)).await;
+                assert_eq!(device.light.on_off.on_off(), on, "{presses:?}");
+                assert_eq!(device.panel.light().on, on, "{presses:?}");
+                assert_eq!(device.panel.light().color, color, "{presses:?}");
+            }
+        });
+    }
+
+    #[test]
+    fn matter_and_the_led_agree_after_a_press_during_the_start() {
+        let store = MemKvBlobStore::new();
+        run(&store, async |device| {
+            device.press_twice().await;
+            assert_eq!(device.panel.light().color, PRESETS[0]);
+            Timer::after(TimerDuration::from_millis(3500)).await;
+        });
+        let mut led = None;
+        let press = |device: &mut Device| device.press_while_busy(2);
+        let save = async |device: &mut Device| {
+            led = Some(device.panel.light());
+            Timer::after(TimerDuration::from_millis(3500)).await;
+        };
+        run_all(&store, press, save, false);
+        assert_eq!(led.unwrap().color, PRESETS[1]);
+        // The LED now shows what Matter saved.
+        run(&store, async |device| {
+            assert_eq!(Some(device.panel.light()), led);
+        });
+    }
+
+    #[test]
+    fn a_factory_reset_forgets_everything() {
+        let store = MemKvBlobStore::new();
+        run(&store, async |device| {
+            assert_eq!(device.matter.reboot_count(), 1);
+            let kv = device.matter.kv(store.clone());
+            device.matter.persist_reboot_count(kv).unwrap();
+        });
+
+        let change = async |device: &mut Device| {
+            assert_eq!(device.matter.reboot_count(), 2);
+            device.panel.changes.level.signal(44);
+            device.press_twice().await;
+            Timer::after(TimerDuration::from_millis(3500)).await;
+            let kv = device.matter.kv(store.clone());
+            Persist::new(kv).store_tlv(SCENES_KEY, 1u8).unwrap();
+            for key in [ON_OFF_KEY, LEVEL_KEY, COLOR_KEY] {
+                assert!(store.contains_key(key), "{key:#x}");
+            }
+
+            let crypto = default_crypto(WeakTestOnlyRand::new_default(), DAC_PRIVKEY);
+            let kv = device.matter.kv(store.clone());
+            let serve = device.panel.serve(device.matter, &crypto, kv);
+            let hold = async {
+                device.sw1(true, Duration::from_secs(11)).await;
+                device.sw1(false, Duration::from_millis(100)).await;
+                Timer::after(TimerDuration::from_secs(1)).await;
+            };
+            assert!(matches!(select(serve, hold).await, Either::First(())));
+        };
+        run_all(&store, |_| {}, change, true);
+
+        let left: Vec<_> = (0..=u16::MAX).filter(|&k| store.contains_key(k)).collect();
+        assert_eq!(left, [], "still saved");
+        run(&store, async |device| {
+            assert_eq!(device.matter.reboot_count(), 1);
+            assert_eq!(device.panel.light(), Panel::new().light());
         });
     }
 
@@ -587,7 +706,9 @@ mod tests {
 
                 device.sw1(false, Duration::from_millis(100)).await;
                 // Also long enough to save the number of restarts.
+                assert!(!store.contains_key(REBOOT_COUNT_KEY), "too early");
                 Timer::after(TimerDuration::from_millis(1300)).await;
+                assert!(store.contains_key(REBOOT_COUNT_KEY));
                 assert!(device.matter.comm_window_state().is_open());
                 let shown = device.sw1(false, Duration::from_secs(4)).await;
                 assert!(shown.iter().any(|c| c.g > 5 && c.b > 5 && c.r == 0));
@@ -604,9 +725,7 @@ mod tests {
                 Either::Second(()) => panic!("no factory reset"),
             }
         });
-        run(&store, async |device| {
-            assert_eq!(device.matter.reboot_count(), 2);
-        });
+        assert!(!store.contains_key(REBOOT_COUNT_KEY));
     }
 
     #[test]

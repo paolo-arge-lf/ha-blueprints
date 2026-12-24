@@ -20,12 +20,16 @@ the `BOOT` button, works without a network too, and Home Assistant follows it:
 | SW1 | Effect |
 | --- | --- |
 | Press | On or off |
-| Press twice | Next color: red, green, blue, white |
+| Press twice | Next color: red, green, blue, white. Also switches the light on |
 | Hold 5 seconds, until the LED pulses cyan | Opens pairing for 3 minutes, to add another controller |
 | Hold 10 seconds, until the LED blinks red fast | Factory reset when you let go: forgets the pairing, network and light state |
 
 Letting go between 0.8 and 5 seconds does nothing. The LED also pulses cyan while
 pairing is open, and blinks when Home Assistant identifies the device.
+
+With the Thread firmware, opening pairing with SW1 takes the light off the network
+until pairing closes, because the radio switches to Bluetooth. Sharing the light
+from Home Assistant instead keeps it connected.
 
 The light comes back as it was after a power cut. The LED is limited to a quarter
 of its power, because it is uncomfortable to look at above that.
@@ -82,6 +86,9 @@ Then pair the board within 15 minutes of starting it:
 Both firmwares have the same code, so pair one board at a time. A board that
 isn't paired also shows a QR code in its log when it starts, which is different
 for each firmware.
+
+With the Wi-Fi firmware, the router lists the board as `esp32-` and the last six
+digits of its MAC address, such as `esp32-A1B2C3`.
 
 After a restart, Home Assistant reconnects within a few seconds. After a longer
 power cut it can take about two minutes.

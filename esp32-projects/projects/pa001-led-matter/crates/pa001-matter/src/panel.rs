@@ -11,12 +11,12 @@ use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
 use log::{info, warn};
-use pa001_core::color::{Color, Light, PRESETS, Rgb, Shade};
+use pa001_core::color::{Light, PRESETS, Rgb, Shade};
 use pa001_core::gesture::{Action, Button};
 use pa001_core::overlay::Signals;
 use rs_matter::Matter;
 use rs_matter::crypto::Crypto;
-use rs_matter::persist::KvBlobStoreAccess;
+use rs_matter::persist::{KvBlobStoreAccess, Persist, REBOOT_COUNT_KEY};
 use rs_matter::utils::timers::{Duration as TimerDuration, Instant, Timer};
 
 /// How long SW1 opens pairing for. This is the shortest time Matter allows.
@@ -45,14 +45,34 @@ enum Request {
     FactoryReset,
 }
 
-/// A change made with SW1, which Matter must follow.
+/// What SW1 asks for. Matter does it, which also updates the LED. Matter can be
+/// busy with something else, so these also hold several presses.
 pub(crate) struct Changes {
-    pub toggle: Signal<CriticalSectionRawMutex, ()>,
-    pub switch_on: Signal<CriticalSectionRawMutex, ()>,
-    pub color: Signal<CriticalSectionRawMutex, Color>,
+    pub power: Signal<CriticalSectionRawMutex, Power>,
+    /// How many presets to go forward.
+    pub color: Signal<CriticalSectionRawMutex, u8>,
     /// Stands in for a controller.
     #[cfg(test)]
     pub level: Signal<CriticalSectionRawMutex, u8>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Power {
+    On,
+    Off,
+    Toggle,
+}
+
+impl Power {
+    /// Both changes as one, or `None` if they cancel out.
+    fn then(self, next: Self) -> Option<Self> {
+        match (self, next) {
+            (_, Self::On | Self::Off) => Some(next),
+            (Self::On, Self::Toggle) => Some(Self::Off),
+            (Self::Off, Self::Toggle) => Some(Self::On),
+            (Self::Toggle, Self::Toggle) => None,
+        }
+    }
 }
 
 pub struct Panel {
@@ -77,8 +97,7 @@ impl Panel {
                 pairing_open: false,
             }),
             changes: Changes {
-                toggle: Signal::new(),
-                switch_on: Signal::new(),
+                power: Signal::new(),
                 color: Signal::new(),
                 #[cfg(test)]
                 level: Signal::new(),
@@ -114,11 +133,21 @@ impl Panel {
         kv: impl KvBlobStoreAccess,
     ) {
         let mut logged = None;
+        let mut restarts_saved = false;
         let mut next_save = Instant::now() + HEALTHY_AFTER;
         loop {
             match select(self.request.wait(), Timer::after(CHECK_INTERVAL)).await {
-                Either::First(Request::FactoryReset) => return,
+                Either::First(Request::FactoryReset) => {
+                    // `rs-matter` forgets everything else in a factory reset.
+                    if let Err(error) = Persist::new(&kv).remove(REBOOT_COUNT_KEY) {
+                        warn!("Can't forget the restarts: {error:?}");
+                    }
+                    return;
+                }
                 Either::First(Request::OpenPairing) => {
+                    // `()` because nothing here can reach Matter's subscriptions.
+                    // Controllers still find the open device, but one that
+                    // watches the window itself isn't told.
                     match matter.open_basic_comm_window(PAIRING_SECS, &crypto, &()) {
                         Ok(()) => info!("SW1: pairing is open for {PAIRING_SECS} s"),
                         // Such as when it is open already.
@@ -132,12 +161,15 @@ impl Panel {
             self.alive.store(true, Ordering::Relaxed);
 
             if Instant::now() >= next_save {
-                next_save += SAVE_INTERVAL;
-                let saved = matter
-                    .persist_reboot_count(&kv)
-                    .and_then(|()| matter.persist_operational_hours(&kv));
-                if let Err(error) = saved {
-                    warn!("Can't save the restarts and hours: {error:?}");
+                next_save = Instant::now() + SAVE_INTERVAL;
+                if !restarts_saved {
+                    match matter.persist_reboot_count(&kv) {
+                        Ok(()) => restarts_saved = true,
+                        Err(error) => warn!("Can't save the restarts: {error:?}"),
+                    }
+                }
+                if let Err(error) = matter.persist_operational_hours(&kv) {
+                    warn!("Can't save the hours: {error:?}");
                 }
             }
 
@@ -201,19 +233,27 @@ impl<'a> Controls<'a> {
 
     fn act(&self, action: Action) {
         match action {
-            Action::Toggle => self.panel.changes.toggle.signal(()),
+            Action::Toggle => self.change_power(Power::Toggle),
             Action::NextColor => {
-                let light = self
-                    .panel
-                    .update(|state| state.light.color = state.light.color.next_preset())
-                    .light;
-                self.panel.changes.color.signal(light.color);
-                if !light.on {
-                    self.panel.changes.switch_on.signal(());
-                }
+                let color = &self.panel.changes.color;
+                color.signal(color.try_take().unwrap_or(0).wrapping_add(1));
+                self.change_power(Power::On);
             }
             Action::OpenPairing => self.panel.request.signal(Request::OpenPairing),
             Action::FactoryReset => self.panel.request.signal(Request::FactoryReset),
+        }
+    }
+
+    /// Adds to what Matter hasn't done yet. Matter can't run in the middle of
+    /// this, because this runs in an interrupt.
+    fn change_power(&self, change: Power) {
+        let power = &self.panel.changes.power;
+        let change = match power.try_take() {
+            Some(waiting) => waiting.then(change),
+            None => Some(change),
+        };
+        if let Some(change) = change {
+            power.signal(change);
         }
     }
 }

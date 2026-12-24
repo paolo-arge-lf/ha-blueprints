@@ -1,5 +1,6 @@
 //! Adds the Git commit to the firmware version.
 
+use std::path::Path;
 use std::process::Command;
 
 fn git(arguments: &[&str]) -> Option<String> {
@@ -17,14 +18,13 @@ fn main() {
         suffix.unwrap_or_default()
     );
 
-    // Git adds a line to this file whenever the commit changes.
+    // One of these changes with the commit. Cargo would run this every time if it
+    // were told about a missing one, and not every copy has a log.
     println!("cargo:rerun-if-changed=build.rs");
-    if let Some(log) = git(&[
-        "rev-parse",
-        "--path-format=absolute",
-        "--git-path",
-        "logs/HEAD",
-    ]) {
-        println!("cargo:rerun-if-changed={log}");
+    for path in ["HEAD", "logs/HEAD", "refs/heads"] {
+        let path = git(&["rev-parse", "--path-format=absolute", "--git-path", path]);
+        if let Some(path) = path.filter(|path| Path::new(path).exists()) {
+            println!("cargo:rerun-if-changed={path}");
+        }
     }
 }

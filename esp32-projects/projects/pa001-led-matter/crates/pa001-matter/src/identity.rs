@@ -39,6 +39,22 @@ impl Identity {
     }
 }
 
+/// The MAC address in hex.
+pub fn serial_number(mac: [u8; 6]) -> [u8; 12] {
+    core::array::from_fn(|i| {
+        let digit = mac[i / 2] >> (4 * (1 - i % 2)) & 0xf;
+        b"0123456789ABCDEF"[usize::from(digit)]
+    })
+}
+
+/// The name for the router's list of devices, such as `esp32-A1B2C3`. It ends
+/// like the serial number.
+pub fn hostname(mac: [u8; 6]) -> [u8; 12] {
+    let mut name = *b"esp32-??????";
+    name[6..].copy_from_slice(&serial_number(mac)[6..]);
+    name
+}
+
 const BASE: BasicInfoConfig = BasicInfoConfig {
     vendor_name: "ha-blueprints",
     device_name: "PA001 LED",
@@ -220,6 +236,18 @@ mod tests {
             let [low, high] = identity.info.pid.to_le_bytes();
             let declaration = identity.attestation.cert_declaration();
             assert!(contains(declaration, &[0x05, low, high]));
+        }
+    }
+
+    #[test]
+    fn the_mac_address_makes_the_serial_number_and_hostname() {
+        let mac = [0x02, 0x00, 0x5e, 0xa1, 0x0b, 0xcf];
+        assert_eq!(&serial_number(mac), b"02005EA10BCF");
+        assert_eq!(&hostname(mac), b"esp32-A10BCF");
+        // Only what a hostname may contain, for every digit.
+        for byte in 0..=255 {
+            let name = hostname([byte; 6]);
+            assert!(name.iter().all(|&c| c.is_ascii_alphanumeric() || c == b'-'));
         }
     }
 

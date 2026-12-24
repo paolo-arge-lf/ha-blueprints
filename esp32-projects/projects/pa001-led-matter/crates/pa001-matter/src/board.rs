@@ -2,6 +2,7 @@
 
 use core::time::Duration;
 
+use embassy_sync::once_lock::OnceLock;
 use embassy_time::Timer;
 use esp_hal::gpio::{Input, InputConfig, Level, Pull};
 use esp_hal::interrupt::Priority;
@@ -15,6 +16,7 @@ use pa001_core::color::Rgb;
 use pa001_core::diag::{BootReason, Clock};
 use static_cell::StaticCell;
 
+use crate::identity;
 use crate::panel::{Controls, Panel};
 
 /// Time between LED updates. Four of them make one dithering cycle.
@@ -51,10 +53,12 @@ pub fn start_panel(panel: &'static Panel, parts: PanelParts, interrupt: FROM_CPU
 
 #[embassy_executor::task]
 async fn run_panel(panel: &'static Panel, parts: PanelParts) {
-    let rmt = Rmt::new(parts.rmt, RmtConfig::default()).unwrap();
+    let rmt = Rmt::new(parts.rmt, RmtConfig::default())
+        .unwrap()
+        .into_async();
     let config = TxConfig::default().with_tick_rate(TICK_RATE);
     let mut led = rmt
-        .tx_channel(parts.rmt_channel, config)
+        .async_tx_channel(parts.rmt_channel, config)
         .unwrap()
         .with_pin(parts.led);
     // SW1 (BOOT) connects GPIO9 to ground when pressed.
@@ -64,6 +68,7 @@ async fn run_panel(panel: &'static Panel, parts: PanelParts) {
     watchdog.set_stage_action(MwdtStage::Stage0, MwdtStageAction::ResetSystem);
     watchdog.set_timeout(MwdtStage::Stage0, WATCHDOG);
     watchdog.enable();
+    watchdog.feed();
 
     let mut clock = Clock::default();
     let mut controls = Controls::new(panel, sw1.is_low());
@@ -73,8 +78,9 @@ async fn run_panel(panel: &'static Panel, parts: PanelParts) {
             system::software_reset();
         };
         let color = controls.step(sw1.is_low(), elapsed, clock.uptime());
-        // A failed update is replaced by the next one.
-        let _ = led.transmit(&encode(color));
+        // A failed update is replaced by the next one. Waiting for the LED lets
+        // the radio's interrupts run, which have the same priority.
+        let _ = led.transmit_async(&encode(color)).await;
 
         if panel.take_alive() {
             watchdog.feed();
@@ -104,16 +110,18 @@ pub fn boot_reason() -> rs_matter::BootReason {
     }
 }
 
-/// The chip's MAC address in hex. Call this only once.
+/// The chip's MAC address in hex.
 pub fn serial_number() -> &'static str {
-    static TEXT: StaticCell<[u8; 12]> = StaticCell::new();
+    static TEXT: OnceLock<[u8; 12]> = OnceLock::new();
+    str::from_utf8(TEXT.get_or_init(|| identity::serial_number(mac()))).unwrap()
+}
 
-    let mac = efuse::base_mac_address();
-    let text = TEXT.init_with(|| {
-        core::array::from_fn(|i| {
-            let digit = mac.as_bytes()[i / 2] >> (4 * (1 - i % 2)) & 0xf;
-            b"0123456789ABCDEF"[usize::from(digit)]
-        })
-    });
-    core::str::from_utf8(text).unwrap()
+/// The board's name on the network.
+pub fn hostname() -> &'static str {
+    static TEXT: OnceLock<[u8; 12]> = OnceLock::new();
+    str::from_utf8(TEXT.get_or_init(|| identity::hostname(mac()))).unwrap()
+}
+
+fn mac() -> [u8; 6] {
+    efuse::base_mac_address().as_bytes().try_into().unwrap()
 }

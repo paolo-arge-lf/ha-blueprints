@@ -4,6 +4,8 @@
 
 extern crate alloc;
 
+mod hostname;
+
 use core::pin::pin;
 
 use embassy_executor::Spawner;
@@ -15,7 +17,7 @@ use esp_hal::flash::Flash;
 use esp_hal::ram;
 use esp_hal::rng::{Trng, TrngSource};
 use esp_hal::timer::timg::TimerGroup;
-use log::{info, warn};
+use log::{error, info, warn};
 use pa001_matter::board::{self, PanelParts};
 use pa001_matter::identity::WIFI as IDENTITY;
 use pa001_matter::light::{self, Light, Scenes};
@@ -33,6 +35,8 @@ use rs_matter_embassy::stack::wireless::BTP_BUMP_SIZE;
 use rs_matter_embassy::wireless::esp::EspWifiRadio;
 use rs_matter_embassy::wireless::{EmbassyWifi, EmbassyWifiNetwork};
 use static_cell::{ConstStaticCell, StaticCell};
+
+use crate::hostname::Hostname;
 
 // Application descriptor required by the ESP-IDF bootloader.
 esp_bootloader_esp_idf::esp_app_desc!();
@@ -126,11 +130,14 @@ async fn main(_spawner: Spawner) {
             &crypto,
             (NODE, &handler),
             &kv,
-            (),
+            Hostname::new(board::hostname()),
         ));
 
         match select(matter, PANEL.serve(stack.matter(), &crypto, &kv)).await {
-            Either::First(result) => return result.unwrap(),
+            Either::First(result) => {
+                error!("Matter stopped: {result:?}");
+                esp_hal::system::software_reset();
+            }
             Either::Second(()) => warn!("SW1: factory reset"),
         }
     }

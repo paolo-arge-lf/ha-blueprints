@@ -15,7 +15,7 @@ use esp_hal::flash::Flash;
 use esp_hal::ram;
 use esp_hal::rng::{Trng, TrngSource};
 use esp_hal::timer::timg::TimerGroup;
-use log::{info, warn};
+use log::{error, info, warn};
 use pa001_matter::board::{self, PanelParts};
 use pa001_matter::identity::THREAD as IDENTITY;
 use pa001_matter::light::{self, Light, Scenes};
@@ -27,6 +27,7 @@ use rs_matter_embassy::matter::dm::endpoints::ROOT_ENDPOINT_ID;
 use rs_matter_embassy::matter::dm::{Async, EmptyHandler, Node};
 use rs_matter_embassy::matter::root_endpoint;
 use rs_matter_embassy::matter::utils::init::InitMaybeUninit;
+use rs_matter_embassy::ot;
 use rs_matter_embassy::rand::reseeding_csprng;
 use rs_matter_embassy::stack::MatterStack;
 use rs_matter_embassy::stack::wireless::BTP_BUMP_SIZE;
@@ -61,6 +62,7 @@ const NODE: Node = Node {
 };
 
 /// The radio's 64-bit address: the chip's MAC address with FF:FE in the middle.
+/// `EspThreadRadio::ieee_eui64` puts FE:FF there, unlike ESP-IDF.
 fn eui64() -> [u8; 8] {
     let mac = esp_hal::efuse::base_mac_address();
     let mac = mac.as_bytes();
@@ -141,11 +143,17 @@ async fn main(_spawner: Spawner) {
         ));
 
         match select(matter, PANEL.serve(stack.matter(), &crypto, &kv)).await {
-            Either::First(result) => return result.unwrap(),
+            Either::First(result) => {
+                error!("Matter stopped: {result:?}");
+                esp_hal::system::software_reset();
+            }
             Either::Second(()) => warn!("SW1: factory reset"),
         }
     }
 
+    // The Matter stack doesn't know about these. Without this, the old Thread
+    // network would stay saved.
+    ot::reset_settings(stack.matter().kv(&mut store)).unwrap();
     stack.reset(&crypto, (NODE, &handler), store).await.unwrap();
     esp_hal::system::software_reset();
 }
