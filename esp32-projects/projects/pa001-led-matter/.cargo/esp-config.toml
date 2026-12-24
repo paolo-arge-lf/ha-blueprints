@@ -1,3 +1,5 @@
 # Keep user/runtime configuration values in this file.
 [env]
-ESP_LOG="info"
+# `rs_matter_embassy::ot` would log the Thread network's secret key when it
+# connects. Keep it at `warn` when changing this.
+ESP_LOG="info,rs_matter_embassy::ot=warn"
