@@ -5,6 +5,10 @@ publish.workspace      = true
 rust-version.workspace = true
 version.workspace      = true
 
+[features]
+# The chip's temperature in Home Assistant, and its health in the log.
+diagnostics = []
+
 [dependencies]
 embassy-futures.workspace = true
 embassy-sync.workspace    = true

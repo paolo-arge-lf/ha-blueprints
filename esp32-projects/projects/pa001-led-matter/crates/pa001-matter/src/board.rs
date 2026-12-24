@@ -14,6 +14,8 @@ use esp_hal::{efuse, system};
 use esp_rtos::embassy::InterruptExecutor;
 use pa001_core::color::Rgb;
 use pa001_core::diag::{BootReason, Clock};
+use rs_matter_embassy::sw_diag::EmbassySwDiag;
+use rs_matter_embassy::sw_diag::esp::{EspHeap, MAIN_STACK};
 use static_cell::StaticCell;
 
 use crate::identity;
@@ -32,6 +34,9 @@ const WATCHDOG: esp_hal::time::Duration = esp_hal::time::Duration::from_secs(20)
 const TICK_RATE: Rate = Rate::from_mhz(20);
 const ZERO: PulseCode = PulseCode::new(Level::High, 8, Level::Low, 17);
 const ONE: PulseCode = PulseCode::new(Level::High, 16, Level::Low, 9);
+
+/// The memory use, for Matter.
+pub static MEMORY: EmbassySwDiag<EspHeap> = EmbassySwDiag::new(EspHeap, &[&MAIN_STACK]);
 
 /// Everything that the LED, SW1 and the watchdog use.
 pub struct PanelParts {
@@ -80,7 +85,9 @@ async fn run_panel(panel: &'static Panel, parts: PanelParts) {
         let color = controls.step(sw1.is_low(), elapsed, clock.uptime());
         // A failed update is replaced by the next one. Waiting for the LED lets
         // the radio's interrupts run, which have the same priority.
-        let _ = led.transmit_async(&encode(color)).await;
+        if led.transmit_async(&encode(color)).await.is_err() {
+            panel.count_led_error();
+        }
 
         if panel.take_alive() {
             watchdog.feed();

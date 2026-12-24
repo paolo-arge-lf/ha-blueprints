@@ -32,6 +32,8 @@ impl UserTask for Hostname {
         N: NetifDiag + NetChangeNotif,
     {
         net_stack.run_native(*self).await;
+        #[cfg(feature = "diagnostics")]
+        crate::signal::log().await;
         // Matter would stop if this returned.
         pending().await
     }

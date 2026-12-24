@@ -256,6 +256,10 @@ mod tests {
         let info = WIFI.info("0123456789AB");
         assert_eq!(info.serial_no, "0123456789AB");
         assert!(info.sw_ver_str.len() <= 64);
+        assert_eq!(
+            info.sw_ver_str.ends_with("+diag"),
+            cfg!(feature = "diagnostics")
+        );
 
         let version = info.sw_ver_str.split('+').next().unwrap();
         let number = version

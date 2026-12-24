@@ -4,8 +4,12 @@
 
 #[cfg(target_os = "none")]
 pub mod board;
+#[cfg(all(feature = "diagnostics", target_os = "none"))]
+pub mod health;
 pub mod identity;
 pub mod light;
 pub mod panel;
 #[cfg(target_os = "none")]
 pub mod storage;
+#[cfg(feature = "diagnostics")]
+pub mod thermometer;

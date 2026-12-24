@@ -4,6 +4,9 @@
 
 extern crate alloc;
 
+#[cfg(feature = "diagnostics")]
+mod role;
+
 use core::pin::pin;
 
 use embassy_executor::Spawner;
@@ -17,10 +20,14 @@ use esp_hal::rng::{Trng, TrngSource};
 use esp_hal::timer::timg::TimerGroup;
 use log::{error, info, warn};
 use pa001_matter::board::{self, PanelParts};
+#[cfg(feature = "diagnostics")]
+use pa001_matter::health;
 use pa001_matter::identity::THREAD as IDENTITY;
 use pa001_matter::light::{self, Light, Scenes};
 use pa001_matter::panel::Panel;
 use pa001_matter::storage;
+#[cfg(feature = "diagnostics")]
+use pa001_matter::thermometer::{self, Thermometer};
 use rs_matter_embassy::matter::crypto::{Crypto, default_crypto};
 use rs_matter_embassy::matter::dm::clusters::basic_info::BasicInfoConfig;
 use rs_matter_embassy::matter::dm::endpoints::ROOT_ENDPOINT_ID;
@@ -56,8 +63,17 @@ static SCENES: StaticCell<Scenes> = StaticCell::new();
 
 const NODE: Node = Node {
     endpoints: &[
+        #[cfg(not(feature = "diagnostics"))]
         root_endpoint!(thread, thread_diag(mle_counts, mac_counts)),
+        #[cfg(feature = "diagnostics")]
+        root_endpoint!(
+            thread,
+            sw_diag(heap, watermarks, thread),
+            thread_diag(mle_counts, mac_counts)
+        ),
         light::ENDPOINT,
+        #[cfg(feature = "diagnostics")]
+        thermometer::ENDPOINT,
     ],
 };
 
@@ -71,6 +87,9 @@ fn eui64() -> [u8; 8] {
 
 #[esp_rtos::main]
 async fn main(_spawner: Spawner) {
+    #[cfg(feature = "diagnostics")]
+    health::watch_stack();
+
     let peripherals = esp_hal::init(esp_hal::Config::default().with_cpu_clock(CpuClock::max()));
     esp_log::init_usb!(peripherals);
     let info = INFO.init(IDENTITY.info(board::serial_number()));
@@ -109,9 +128,17 @@ async fn main(_spawner: Spawner) {
     let light = Light::new(&PANEL, SCENES.uninit().init_with(Scenes::init()), &mut rand);
     let root = EmptyHandler.chain(
         |endpoint, _| endpoint == ROOT_ENDPOINT_ID,
-        Async(Stack::root_handler(stack.matter(), &(), &mut rand)),
+        Async(Stack::root_handler(
+            stack.matter(),
+            &board::MEMORY,
+            &mut rand,
+        )),
     );
     let handler = light.handler(stack.matter(), &mut rand, root);
+    #[cfg(feature = "diagnostics")]
+    let thermometer = Thermometer::new(&health::TEMPERATURE, &PANEL, &mut rand);
+    #[cfg(feature = "diagnostics")]
+    let handler = thermometer.handler(&mut rand, handler);
 
     let mut flash = Flash::new(peripherals.FLASH, Default::default()).unwrap();
     let mut store = storage::open(&mut flash);
@@ -122,9 +149,15 @@ async fn main(_spawner: Spawner) {
         stack.matter().boot_reason(),
         stack.matter().reboot_count()
     );
+    #[cfg(feature = "diagnostics")]
+    _spawner.spawn(health::run(stack.matter(), &PANEL, peripherals.TSENS).unwrap());
 
     {
         let kv = stack.matter().kv(&mut store);
+        #[cfg(not(feature = "diagnostics"))]
+        let user_task = ();
+        #[cfg(feature = "diagnostics")]
+        let user_task = role::LogRole;
 
         // Bluetooth, for pairing, stops before Thread starts.
         let matter = pin!(stack.run_thread_no_coex(
@@ -139,7 +172,7 @@ async fn main(_spawner: Spawner) {
             &crypto,
             (NODE, &handler),
             &kv,
-            (),
+            user_task,
         ));
 
         match select(matter, PANEL.serve(stack.matter(), &crypto, &kv)).await {

@@ -77,6 +77,11 @@ impl TemperatureFilter {
         self.reported = Some(measured);
         Some(measured)
     }
+
+    /// The last measurement that was worth reporting.
+    pub fn last(&self) -> Option<i16> {
+        self.reported
+    }
 }
 
 #[cfg(test)]
@@ -136,5 +141,15 @@ mod tests {
         assert_eq!(reports(&[4051, 4050]), [4050]);
         // From one end of the range to the other.
         assert_eq!(reports(&[i16::MIN, i16::MAX]), [i16::MIN, i16::MAX]);
+    }
+
+    #[test]
+    fn the_last_report_stays_until_the_next_one() {
+        let mut filter = TemperatureFilter::default();
+        assert_eq!(filter.last(), None);
+        for (measured, last) in [(4000, 4000), (4049, 4000), (4050, 4050), (4001, 4050)] {
+            filter.update(measured);
+            assert_eq!(filter.last(), Some(last), "{measured}");
+        }
     }
 }

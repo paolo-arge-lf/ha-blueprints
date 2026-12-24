@@ -11,9 +11,14 @@ name  = "pa001-led-matter-over-wifi"
 path  = "src/main.rs"
 test  = false
 
+[features]
+# The chip's temperature in Home Assistant, and the board's health in the log.
+diagnostics = ["dep:embassy-time", "pa001-matter/diagnostics"]
+
 [dependencies]
 embassy-executor.workspace = true
 embassy-futures.workspace = true
+embassy-time = { workspace = true, optional = true }
 esp-alloc.workspace = true
 esp-backtrace.workspace = true
 esp-bootloader-esp-idf.workspace = true

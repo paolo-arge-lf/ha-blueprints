@@ -3,7 +3,7 @@
 //! The LED and SW1 run in an interrupt, so they never wait for Matter. This is
 //! everything that the two sides tell each other.
 
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use core::time::Duration;
 
 use embassy_futures::select::{Either, select};
@@ -80,6 +80,7 @@ pub struct Panel {
     pub(crate) changes: Changes,
     request: Signal<CriticalSectionRawMutex, Request>,
     alive: AtomicBool,
+    led_errors: AtomicU32,
 }
 
 impl Panel {
@@ -104,6 +105,7 @@ impl Panel {
             },
             request: Signal::new(),
             alive: AtomicBool::new(false),
+            led_errors: AtomicU32::new(0),
         }
     }
 
@@ -122,6 +124,15 @@ impl Panel {
     /// Whether [`Panel::serve`] has run since the last call.
     pub fn take_alive(&self) -> bool {
         self.alive.swap(false, Ordering::Relaxed)
+    }
+
+    pub fn count_led_error(&self) {
+        self.led_errors.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// How often updating the LED failed.
+    pub fn led_errors(&self) -> u32 {
+        self.led_errors.load(Ordering::Relaxed)
     }
 
     /// Does what holding SW1 asks for, and saves the number of restarts and the

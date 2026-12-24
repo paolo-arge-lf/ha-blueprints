@@ -364,7 +364,8 @@ const fn from_matter(color: SetDeviceColor) -> color::Color {
     }
 }
 
-pub struct Identify<'a>(&'a Panel);
+/// Blinks the LED, whichever endpoint is asked to identify itself.
+pub struct Identify<'a>(pub(crate) &'a Panel);
 
 impl IdentifyHooks for Identify<'_> {
     fn identify_type(&self) -> IdentifyTypeEnum {

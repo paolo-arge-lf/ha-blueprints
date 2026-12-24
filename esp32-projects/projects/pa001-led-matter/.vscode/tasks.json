@@ -31,6 +31,18 @@
       "problemMatcher": "$rustc"
     },
     {
+      "label": "Flash and monitor Wi-Fi with diagnostics",
+      "type": "shell",
+      "command": "just flash-diag wifi",
+      "problemMatcher": "$rustc"
+    },
+    {
+      "label": "Flash and monitor Thread with diagnostics",
+      "type": "shell",
+      "command": "just flash-diag thread",
+      "problemMatcher": "$rustc"
+    },
+    {
       "label": "Test on computer",
       "type": "shell",
       "command": "just test",
