@@ -579,7 +579,8 @@ mod tests {
         let store = MemKvBlobStore::new();
         run(&store, async |device| {
             device.press_twice().await;
-            assert_eq!(device.panel.light().color, PRESETS[0]);
+            device.press_twice().await;
+            assert_eq!(device.panel.light().color, PRESETS[1]);
             Timer::after(TimerDuration::from_millis(3500)).await;
         });
         let mut led = None;
@@ -589,7 +590,7 @@ mod tests {
             Timer::after(TimerDuration::from_millis(3500)).await;
         };
         run_all(&store, press, save, false);
-        assert_eq!(led.unwrap().color, PRESETS[1]);
+        assert_eq!(led.unwrap().color, PRESETS[2]);
         // The LED now shows what Matter saved.
         run(&store, async |device| {
             assert_eq!(Some(device.panel.light()), led);
