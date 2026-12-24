@@ -114,6 +114,7 @@ This adds:
 
 - **The chip's temperature** as a sensor in Home Assistant. It is measured every
   30 seconds and sent when it changes by 0.5 °C. The chip is warmer than the room.
+  Below -10 °C and above 80 °C, it shows no value.
 - **Memory use** in the downloaded diagnostics.
 - **The board's health** in the log, once a minute, with the Wi-Fi signal or the
   role in the Thread network.
@@ -123,14 +124,15 @@ Except for the temperature, Home Assistant only gets these values when the board
 connects. The log has the current ones:
 
 ```text
-Health: up 120 s, boot Unspecified, 19 reboots, 40.0 C, heap 52440 used 49960 free 56312 peak, stack 151476 of 177992 never used, 2 flash writes, 0 LED errors
+Health: up 120 s, boot Unspecified, 24 reboots, 43.1 C, heap 52440 used 49960 free 56072 peak, stack 151412 of 177944 never used, 4 saves, 0 LED errors
 Wi-Fi signal: -44 dBm
 ```
 
-Memory is in bytes. `peak` is the most heap ever used, and `flash writes` counts
-from the start. A heap use that keeps growing, or a restart that nobody asked for,
-points to a problem. `boot Unspecified` is normal after flashing or opening the
-log, because the USB port restarts the board.
+Memory is in bytes. `peak` is the most heap used since the start, and `saves` is
+how many values were saved to flash since then. A heap use that keeps growing,
+or a restart that nobody asked for, points to a problem. `boot Unspecified` is
+normal after flashing or opening the log, because the USB port restarts the
+board.
 
 ## Troubleshooting
 
