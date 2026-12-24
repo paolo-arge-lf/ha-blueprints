@@ -6,15 +6,24 @@ rust-version.workspace = true
 version.workspace      = true
 
 [dependencies]
-log.workspace       = true
-rs-matter.workspace = true
+embassy-futures.workspace = true
+embassy-sync.workspace    = true
+log.workspace             = true
+pa001-core.workspace      = true
+rs-matter.workspace       = true
 
 # Only for the chip, so the tests also build on the computer.
 [target.'cfg(target_os = "none")'.dependencies]
 embassy-embedded-hal.workspace   = true
+embassy-executor.workspace       = true
+embassy-time.workspace           = true
 esp-bootloader-esp-idf.workspace = true
 esp-hal.workspace                = true
+esp-rtos.workspace               = true
 rs-matter-embassy.workspace      = true
+static_cell.workspace            = true
 
 [dev-dependencies]
-rs-matter = { workspace = true, features = ["os", "rustcrypto"] }
+# Lets the tests use timers without an Embassy executor.
+embassy-time-queue-utils = { version = "0.3", features = ["generic-queue-64"] }
+rs-matter                = { workspace = true, features = ["os", "rustcrypto"] }

@@ -21,6 +21,15 @@ pub struct Identity {
 }
 
 impl Identity {
+    /// What Home Assistant shows about the device. Without a unique ID here,
+    /// `rs-matter` makes a random one, as Matter's privacy rules ask for.
+    pub fn info(self, serial_no: &'static str) -> BasicInfoConfig<'static> {
+        BasicInfoConfig {
+            serial_no,
+            ..self.info
+        }
+    }
+
     /// What the pairing code contains. The passcode is the usual test one.
     pub fn pairing(&self) -> BasicCommData {
         BasicCommData {
@@ -30,12 +39,49 @@ impl Identity {
     }
 }
 
+/// The MAC address in hex.
+pub fn serial_number(mac: [u8; 6]) -> [u8; 12] {
+    core::array::from_fn(|i| {
+        let digit = mac[i / 2] >> (4 * (1 - i % 2)) & 0xf;
+        b"0123456789ABCDEF"[usize::from(digit)]
+    })
+}
+
+/// The name for the router's list of devices, such as `esp32-A1B2C3`. It ends
+/// like the serial number.
+pub fn hostname(mac: [u8; 6]) -> [u8; 12] {
+    let mut name = *b"esp32-??????";
+    name[6..].copy_from_slice(&serial_number(mac)[6..]);
+    name
+}
+
+const BASE: BasicInfoConfig = BasicInfoConfig {
+    vendor_name: "ha-blueprints",
+    device_name: "PA001 LED",
+    hw_ver_str: "ESP32-C6-DevKitC-1",
+    sw_ver: version_number(),
+    sw_ver_str: concat!(env!("CARGO_PKG_VERSION"), env!("VERSION_SUFFIX")),
+    ..TEST_DEV_DET
+};
+
+/// The version without the commit, as a number that grows: 1.2.3 is 10203.
+const fn version_number() -> u32 {
+    const fn number(text: &str) -> u32 {
+        match u32::from_str_radix(text, 10) {
+            Ok(number) => number,
+            Err(_) => panic!("not a number"),
+        }
+    }
+    number(env!("CARGO_PKG_VERSION_MAJOR")) * 10_000
+        + number(env!("CARGO_PKG_VERSION_MINOR")) * 100
+        + number(env!("CARGO_PKG_VERSION_PATCH"))
+}
+
 pub const WIFI: Identity = Identity {
     info: BasicInfoConfig {
         pid: 0x8001,
         product_name: "PA001 LED over Wi-Fi",
-        device_name: "PA001 LED",
-        ..TEST_DEV_DET
+        ..BASE
     },
     discriminator: 0xf01,
     attestation: &TEST_DEV_ATT,
@@ -46,10 +92,9 @@ pub const THREAD: Identity = Identity {
     info: BasicInfoConfig {
         pid: 0x8002,
         product_name: "PA001 LED over Thread",
-        device_name: "PA001 LED",
         // Milliseconds between messages. Thread is slower than Wi-Fi.
         sai: Some(500),
-        ..TEST_DEV_DET
+        ..BASE
     },
     discriminator: 0xf02,
     attestation: &Product8002,
@@ -192,6 +237,31 @@ mod tests {
             let declaration = identity.attestation.cert_declaration();
             assert!(contains(declaration, &[0x05, low, high]));
         }
+    }
+
+    #[test]
+    fn the_mac_address_makes_the_serial_number_and_hostname() {
+        let mac = [0x02, 0x00, 0x5e, 0xa1, 0x0b, 0xcf];
+        assert_eq!(&serial_number(mac), b"02005EA10BCF");
+        assert_eq!(&hostname(mac), b"esp32-A10BCF");
+        // Only what a hostname may contain, for every digit.
+        for byte in 0..=255 {
+            let name = hostname([byte; 6]);
+            assert!(name.iter().all(|&c| c.is_ascii_alphanumeric() || c == b'-'));
+        }
+    }
+
+    #[test]
+    fn the_version_fits_and_matches_its_number() {
+        let info = WIFI.info("0123456789AB");
+        assert_eq!(info.serial_no, "0123456789AB");
+        assert!(info.sw_ver_str.len() <= 64);
+
+        let version = info.sw_ver_str.split('+').next().unwrap();
+        let number = version
+            .split('.')
+            .fold(0, |sum, part| sum * 100 + part.parse::<u32>().unwrap());
+        assert_eq!(info.sw_ver, number);
     }
 
     #[test]
