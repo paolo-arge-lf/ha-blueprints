@@ -38,15 +38,18 @@ id -nG
 
 ## 2. Create the container (host)
 
+The container is defined in [env/distrobox.ini](../env/distrobox.ini). Create it
+from the `esp32-projects` folder:
+
 ```bash
-distrobox create --name esp32 --image docker.io/library/ubuntu:24.04 --home "$HOME/distrobox/esp32" --additional-packages "git curl ca-certificates gnupg build-essential just"
+distrobox assemble create --file env/distrobox.ini
 ```
 
-`--home` gives the container its own home folder, so the tools don't add files
-to yours.
+It has its own home folder, `~/distrobox/esp32`, so the tools don't add files to
+yours.
 
-Go to the `esp32-projects` folder and enter the container. The first start
-takes longer while it installs packages.
+Enter the container from the same folder. The first start takes longer while it
+installs packages.
 
 ```bash
 distrobox enter --clean-path esp32
@@ -65,6 +68,20 @@ make it run tools from your host instead of its own.
 | Port is busy | Close any other serial monitor using it. |
 | ``linker `cc` not found``, or `command not found` for `just` or `gpg` | Your container is older than these tools. In it, run `sudo apt install build-essential just gnupg`. |
 
+## Change the container (host)
+
+After `env/distrobox.ini` changes, create the container again, from
+`esp32-projects`:
+
+```bash
+distrobox assemble create --replace --file env/distrobox.ini
+```
+
+This deletes the container first. What is in its home folder stays, such as Rust
+and your VS Code settings. Anything you installed with `apt` is lost, such as
+[VS Code](rust-setup.md#3-install-vs-code-container) itself, so install that
+again.
+
 ## Remove everything (host)
 
 ```bash
@@ -78,4 +95,4 @@ you want to keep.
 ## References
 
 - [Serial connection to the ESP32-C6](https://docs.espressif.com/projects/esp-idf/en/stable/esp32c6/get-started/establish-serial-connection.html)
-- [distrobox create](https://distrobox.it/usage/distrobox-create/)
+- [distrobox assemble](https://distrobox.it/usage/distrobox-assemble/)
