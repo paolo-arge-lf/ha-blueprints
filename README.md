@@ -1,9 +1,14 @@
-# Home Assistant blueprints
+# Home Assistant blueprints and ESP32 projects
 
-Home Assistant blueprints by Paolo Argentieri
-([paolo-arge-lf](https://github.com/paolo-arge-lf)). Each blueprint has
-its own folder with a setup guide. ESP32 hardware projects are in
-[esp32-projects](esp32-projects/).
+By Paolo Argentieri ([paolo-arge-lf](https://github.com/paolo-arge-lf)):
+
+- [Blueprints](#blueprints) to import into Home Assistant
+- [ESP32 projects](#esp32-projects): firmware in Rust for ESP32 boards, with
+  guides to set up the tools
+
+## Blueprints
+
+Each blueprint has its own folder with a setup guide.
 
 | Blueprint | What it does | Import |
 | --- | --- | --- |
@@ -12,7 +17,21 @@ its own folder with a setup guide. ESP32 hardware projects are in
 To import by hand, go to **Settings → Automations & scenes → Blueprints →
 Import blueprint** and paste the blueprint file's GitHub URL.
 
-Report problems in [Issues](https://github.com/paolo-arge-lf/ha-blueprints/issues).
+## ESP32 projects
+
+| Project | What it does | Board |
+| --- | --- | --- |
+| [esp32-rgb](esp32-projects/projects/esp32-rgb/) | Fades the built-in RGB LED around the color wheel. A button switches between fast and slow. | [ESP32-C6-DevKitC-1](esp32-projects/docs/boards/esp32-c6-devkitc-1.md) |
+| [pa001-led-matter](esp32-projects/projects/pa001-led-matter/) | Makes the built-in RGB LED a Matter light for Home Assistant, over Wi-Fi or Thread. | [ESP32-C6-DevKitC-1](esp32-projects/docs/boards/esp32-c6-devkitc-1.md) |
+
+To build one, start with the [ESP32 projects guide](esp32-projects/). The tools
+run in a container on Linux.
+
+## Problems and changes
+
+Report problems in [Issues](https://github.com/paolo-arge-lf/ha-blueprints/issues),
+and security problems privately, as [SECURITY.md](SECURITY.md) explains. To
+change something, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

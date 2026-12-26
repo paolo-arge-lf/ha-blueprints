@@ -118,8 +118,8 @@ just new my-project
 
 This creates `projects/my-project` with Espressif's generator, then adds what the
 projects here share: tests that run on the computer, the VS Code tasks, local
-settings and a README to fill in. Add the project to the table in
-[the main README](../README.md).
+settings and a README to fill in. Add the project to the tables in
+[the ESP32 README](../README.md) and [the main README](../../README.md).
 
 To include Wi-Fi, add the generator's options:
 
