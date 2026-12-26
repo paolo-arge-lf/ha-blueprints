@@ -89,6 +89,6 @@ cargo generate-lockfile
 
 echo
 echo "Created projects/$name. Next:"
-echo "  - describe it in projects/$name/README.md and add it to the table in README.md"
+echo "  - describe it in projects/$name/README.md and add it to the tables in README.md and ../README.md"
 echo "  - check it with: just check $name"
 echo "  - put it on the board with: just flash $name"
