@@ -21,6 +21,7 @@ careful with, and Espressif's schematics and datasheets.
 | --- | --- |
 | `projects` | One folder per project, each independent of the others |
 | `docs` | Setup and board guides |
+| `env` | The definition of the container that projects are built in |
 | `scripts` | The script behind `just new`, which creates a project |
 
 In the container, run `just` to list the shared commands.
